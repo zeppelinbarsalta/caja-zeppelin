@@ -1496,7 +1496,8 @@ function renderResumen(){
   const sumFn = fn => list.reduce((a,d)=>a+fn(d),0);
   const ing = sumFn(totalIngresos), gas = sumFn(totalGastos), res = ing-gas;
   const cMerc = sumFn(totalMercaderia), cMant = sumFn(totalMantenimiento), cImp = sumFn(totalImpuestos), cExt = sumFn(totalExtras), cPers = sumFn(totalPersonal);
-  const maxCat = Math.max(cMerc,cMant,cImp,cExt,cPers,1);
+  const cSue = cImp + cPers; // sueldos (jornales del personal) + cargas y servicios
+  const maxCat = Math.max(cMerc,cMant,cSue,cExt,1);
 
   // indicadores adicionales
   const noches = list.filter(x=>totalIngresos(x)>0).length;
@@ -1515,9 +1516,8 @@ function renderResumen(){
   const catData = [
     {label:'Mercadería', value:cMerc, color:'var(--orange)'},
     {label:'Mantenimiento', value:cMant, color:'var(--gold)'},
-    {label:'Sueldos/cargas/serv.', value:cImp, color:'#E74C3C'},
-    {label:'Extras', value:cExt, color:'#9B59B6'},
-    {label:'Personal', value:cPers, color:'#27AE60'}
+    {label:'Sueldos/cargas/serv.', value:cSue, color:'#E74C3C'},
+    {label:'Extras', value:cExt, color:'#9B59B6'}
   ];
   const egPago = {};
   list.forEach(dd=>{
@@ -1559,7 +1559,7 @@ function renderResumen(){
 
     <div class="breakdown">
       <h3>Gastos por categoría</h3>
-      ${[['Mercadería',cMerc,'var(--orange)'],['Mantenimiento',cMant,'var(--gold)'],['Sueldos, cargas y servicios',cImp,'#E74C3C'],['Extras',cExt,'#9B59B6'],['Personal',cPers,'#27AE60']].map(([name,val,color])=>`
+      ${[['Mercadería',cMerc,'var(--orange)'],['Mantenimiento',cMant,'var(--gold)'],['Sueldos, cargas y servicios',cSue,'#E74C3C'],['Extras',cExt,'#9B59B6']].map(([name,val,color])=>`
         <div class="bd-row">
           <div class="bd-name">${name} <span class="bd-name-pct">${gas?pct(val/gas):''}</span></div>
           <div class="bd-bar-wrap"><div class="bd-bar" style="width:${(val/maxCat*100).toFixed(1)}%;background:${color}"></div></div>
@@ -2506,6 +2506,9 @@ function itemBreakdown(ym){
 }
 function itemBreakdownHTML(ym){
   const g = itemBreakdown(ym);
+  // Los jornales del personal se muestran dentro de "Sueldos"
+  const persMes = daysInMonth(ym).reduce((a,k)=>a+totalPersonal(getDay(k)),0);
+  if(persMes){ g.impuestos = g.impuestos || {}; g.impuestos['Sueldos'] = (Number(g.impuestos['Sueldos'])||0) + persMes; }
   const secs = [['mercaderia','Mercader\u00eda'],['mantenimiento','Mantenimiento'],['impuestos','Sueldos, cargas y servicios']];
   const html = secs.map(function(sec){
     const key=sec[0], label=sec[1];
