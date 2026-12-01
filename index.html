@@ -820,6 +820,118 @@ function comprobanteBreakdown(ym){
   Object.keys(acc).forEach(comp=>{ const t=acc[comp].total; if(COMP_IVA[comp]){ acc[comp].iva = t*0.21/1.21; acc[comp].neto = t-acc[comp].iva; } else { acc[comp].iva=0; acc[comp].neto=t; } });
   return acc;
 }
+/* ============================ PREVISIÓN IMPOSITIVA (IVA + Actividades Económicas Salta) ============================
+   IVA (Ley de IVA, alícuota general 21%):
+     débito fiscal = ventas facturadas × 21/121
+     − crédito fiscal de compras con Factura A (estimado al 21%)
+     − crédito por contribuciones patronales pagadas: Ley 27.541 art. 21 y Anexo I, Gran Salta 7,30% de la remuneración imponible
+     − percepciones / retenciones de IVA sufridas y saldo a favor del mes anterior
+   Actividades Económicas (DGR Salta): base = ventas netas de IVA; alícuota 4,5% (Ley 6611 art. 14 ter, bares/restaurantes)
+     o 3,6% con el régimen promocional Ley 8496 (−20%); menos retenciones/percepciones sufridas (SIRCREB, tarjetas, proveedores). */
+function fiscalCfg(){
+  if(!CONFIG.fiscal || typeof CONFIG.fiscal!=='object') CONFIG.fiscal = {};
+  const f = CONFIG.fiscal;
+  if(f.alicIIBB==null) f.alicIIBB = 4.5;
+  if(f.ley8496==null) f.ley8496 = false;
+  if(f.pctContrib==null) f.pctContrib = 7.30;
+  if(f.factorF931==null) f.factorF931 = 0.41;
+  if(!f.meses || typeof f.meses!=='object') f.meses = {};
+  return f;
+}
+function fiscalHas(v){ return v!==undefined && v!==null && v!==''; }
+function fiscalFecha(v){ if(!v) return '\u2014'; const d = new Date(String(v).length===10 ? v+'T12:00:00' : v); return isNaN(d) ? String(v) : d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}) + (String(v).length>10 ? ' '+d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}) : ''); }
+function fiscalCalc(ym, depth){
+  depth = depth || 0;
+  const f = fiscalCfg(), m = f.meses[ym] || {};
+  const list = daysInMonth(ym).filter(k=>DAYS[k]).map(k=>getDay(k)).filter(dayHasData);
+  const ingCaja = list.reduce((a,d)=>a+totalIngresos(d),0);
+  const arca = (m.arca && typeof m.arca==='object') ? m.arca : null;
+  const facturado = arca ? (Number(arca.facturado)||0) : ingCaja;
+  const debito = arca ? (Number(arca.ivaDebito)||0) : facturado*0.21/1.21;
+  const acc = comprobanteBreakdown(ym);
+  const credCompras = arca ? (Number(arca.ivaCredito)||0) : Object.keys(acc).reduce((a,c)=>a+(acc[c].iva||0),0);
+  const pagadoF931 = list.reduce((a,d)=>a+(d.movimientos||[]).filter(x=>x.group==='impuestos' && x.concepto==='Aportes / Contribuciones Patronales' && x.tipo!=='E').reduce((s2,x)=>s2+(Number(x.monto)||0),0),0);
+  const baseRem = fiscalHas(m.baseRem) ? (Number(m.baseRem)||0) : ((Number(f.factorF931)||0)>0 ? pagadoF931/Number(f.factorF931) : 0);
+  const credContrib = baseRem*(Number(f.pctContrib)||0)/100;
+  const percIva = Number(m.percIva)||0;
+  let saldoAnt = 0;
+  if(fiscalHas(m.saldoAnt)) saldoAnt = Number(m.saldoAnt)||0;
+  else if(depth<24){
+    const prev = shiftMonth(ym,-1);
+    if(daysInMonth(prev).some(k=>DAYS[k] && dayHasData(DAYS[k]))) saldoAnt = Math.max(0, -fiscalCalc(prev, depth+1).ivaResultado);
+  }
+  const ivaResultado = debito - credCompras - credContrib - percIva - saldoAnt;
+  const ivaPagar = Math.max(0, ivaResultado);
+  const netoVentas = arca && arca.netoVentas!=null ? (Number(arca.netoVentas)||0) : facturado/1.21;
+  const alic = (Number(f.alicIIBB)||0) * (f.ley8496 ? 0.8 : 1);
+  const iibbDet = netoVentas*alic/100;
+  const retIibb = Number(m.retIibb)||0;
+  const iibbResultado = iibbDet - retIibb;
+  const iibbPagar = Math.max(0, iibbResultado);
+  return {arca, ingCaja, facturado, debito, credCompras, pagadoF931, baseRem, remManual:fiscalHas(m.baseRem),
+          credContrib, percIva, saldoAnt, saldoManual:fiscalHas(m.saldoAnt), ivaResultado, ivaPagar, netoVentas, alic, iibbDet, retIibb, iibbResultado, iibbPagar};
+}
+function fiscalHTML(ym){
+  const f = fiscalCfg(), m = f.meses[ym] || {}, r = fiscalCalc(ym);
+  const nf = v => fiscalHas(v) ? Math.round(Number(v)||0).toLocaleString('es-AR') : '';
+  const pct = n => (Math.round(n*100)/100).toLocaleString('es-AR') + '%';
+  const inp = (key, ph) => `<input class="mov-in" data-fis="${key}" type="text" inputmode="numeric" placeholder="${escAttr(ph)}" value="${nf(m[key])}" style="width:140px;margin:0;text-align:right;padding:6px 8px">`;
+  const row = (label, val, opts) => { opts = opts||{}; return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);${opts.tot?'font-weight:700;font-size:15px;border-bottom:none;padding-top:10px':''}"><div style="flex:1;min-width:0">${label}${opts.sub?`<div class="admin-hint" style="margin:2px 0 0">${opts.sub}</div>`:''}</div><div class="mono" style="white-space:nowrap;${opts.color?'color:'+opts.color:''}">${val}</div></div>`; };
+  const sigPeriodo = monthLabel(shiftMonth(ym,1));
+  return `<div class="breakdown" id="fiscalBox">
+    <h3>Previsión de impuestos · ${monthLabel(ym)} <span style="font-weight:400;color:var(--muted)">(se paga en ${sigPeriodo})</span></h3>
+    <div style="display:flex;justify-content:space-between;gap:10px;margin:6px 0 12px">
+      <div class="stat-card" style="flex:1"><div class="sc-lab">IVA a pagar</div><div class="sc-val mono">${fmt(r.ivaPagar)}</div></div>
+      <div class="stat-card" style="flex:1"><div class="sc-lab">Rentas (Act. Económicas)</div><div class="sc-val mono">${fmt(r.iibbPagar)}</div></div>
+      <div class="stat-card" style="flex:1"><div class="sc-lab">Total a prever</div><div class="sc-val mono" style="color:var(--orange)">${fmt(r.ivaPagar+r.iibbPagar)}</div></div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;margin-bottom:8px;background:${r.arca?'rgba(46,204,113,.10)':'rgba(231,76,60,.10)'}">
+      <div style="font-size:12px;line-height:1.35">${r.arca
+        ? 'Datos de <b>ARCA</b> (Mis Comprobantes) hasta el <b>'+fiscalFecha(r.arca.hasta)+'</b> · actualizado el '+fiscalFecha(r.arca.at)+' · '+(r.arca.nEmit||0)+' emitidos, '+(r.arca.nRec||0)+' recibidos'
+        : '<b>Sin datos de ARCA para este mes.</b> Se está estimando con los ingresos de la Caja ('+fmt(r.ingCaja)+'), que no es lo facturado.'}</div>
+      <button class="mov-add" id="fisArcaBtn" style="white-space:nowrap;padding:8px 12px">\u21bb Actualizar desde ARCA</button>
+    </div>
+
+    <h3 style="margin-top:8px">IVA</h3>
+    ${row('Ventas facturadas (con IVA)', fmt(r.facturado), {sub: r.arca ? 'Total emitido en ARCA, todos los puntos de venta, neto de notas de crédito.' : 'Estimado con ingresos de la Caja.'})}
+    ${row('Débito fiscal', fmt(r.debito), {sub: r.arca ? 'IVA exacto de los comprobantes emitidos.' : 'Estimado al 21%.'})}
+    ${row('− Crédito fiscal de compras', '−'+fmt(r.credCompras), {sub: r.arca ? 'IVA exacto de las facturas recibidas en ARCA (todas, estén o no cargadas en la Caja).' : 'Estimado al 21% sobre lo cargado en la Caja con Factura A.'})}
+    ${row('Remuneración imponible (F.931)', inp('baseRem', Math.round(r.baseRem).toLocaleString('es-AR')),
+        {sub: r.remManual ? 'Cargado a mano.' : (r.pagadoF931 ? 'Vacío: estimada a partir de lo pagado en "Aportes / Contribuciones" ('+fmt(r.pagadoF931)+' ÷ 0,41). Cargá la remuneración total del F.931 para que sea exacto.' : 'No hay pago de "Aportes / Contribuciones" cargado este mes.')})}
+    ${row('− Contribuciones patronales computables', '−'+fmt(r.credContrib), {sub:'Ley 27.541 art. 21: '+pct(Number(f.pctContrib)||0)+' (Gran Salta) de la remuneración imponible, solo si el F.931 está pagado.'})}
+    ${row('− Percepciones y retenciones de IVA sufridas', inp('percIva','0'), {sub:'Las que figuran en las facturas de proveedores y en las liquidaciones de tarjetas.'})}
+    ${row('− Saldo a favor del mes anterior', inp('saldoAnt', Math.round(r.saldoAnt).toLocaleString('es-AR')), {sub: r.saldoManual ? 'Cargado a mano.' : 'Vacío: se toma automático del mes anterior.'})}
+    ${row(r.ivaResultado>=0 ? 'IVA a pagar' : 'Saldo a favor (pasa al mes siguiente)', fmt(Math.abs(r.ivaResultado)), {tot:true, color: r.ivaResultado>=0 ? 'var(--orange)' : 'var(--green, #2ECC71)'})}
+
+    <h3 style="margin-top:14px">Rentas · Actividades Económicas (Salta)</h3>
+    ${row('Base imponible (ventas sin IVA)', fmt(r.netoVentas), {sub: r.arca ? 'Neto gravado + no gravado de lo emitido en ARCA.' : 'Estimada: facturado ÷ 1,21.'})}
+    ${row('Alícuota', `<label style="font-size:12px;font-weight:400;margin-right:8px;cursor:pointer"><input type="checkbox" id="fisLey8496" ${f.ley8496?'checked':''}> Ley 8496 (−20%)</label>`+pct(r.alic), {sub:'4,5% para bares y restaurantes (Ley Impositiva 6611, art. 14 ter). Con el régimen promocional de la Ley 8496 baja a 3,6%, solo si DGR te tiene en categoría "Sin Riesgo".'})}
+    ${row('Impuesto determinado', fmt(r.iibbDet))}
+    ${row('− Retenciones y percepciones sufridas', inp('retIibb','0'), {sub:'SIRCREB (bancos), tarjetas y percepciones de proveedores.'})}
+    ${row('Rentas a pagar', fmt(Math.max(0,r.iibbResultado)), {tot:true, color:'var(--orange)'})}
+    <p class="admin-hint" style="margin-top:8px">Es una estimación para tener la plata prevista. No incluye la tasa municipal (TISSH) ni Ganancias. Confirmá los montos finales con el contador antes de presentar.</p>
+  </div>`;
+}
+function wireFiscal(ym){
+  const box = document.getElementById('fiscalBox'); if(!box) return;
+  const rerender = ()=>{ const y = window.scrollY; renderResumen(); window.scrollTo(0,y); };
+  box.querySelectorAll('[data-fis]').forEach(el=>el.addEventListener('change', ()=>{
+    const f = fiscalCfg(); if(!f.meses[ym]) f.meses[ym] = {};
+    const raw = String(el.value||'').trim();
+    if(raw==='') delete f.meses[ym][el.dataset.fis]; else f.meses[ym][el.dataset.fis] = parseNum(raw);
+    saveConfig(); rerender();
+  }));
+  const ab = document.getElementById('fisArcaBtn');
+  if(ab) ab.addEventListener('click', ()=>{
+    const frase = 'Actualizá ARCA de Zeppbar en la Caja ('+monthLabel(ym)+')';
+    try{ navigator.clipboard && navigator.clipboard.writeText(frase); }catch(e){}
+    window.open('https://auth.afip.gob.ar/contribuyente_/login.xhtml','_blank');
+    showToast('Ingresá a ARCA y pedile a Claude: "'+frase+'" (ya está copiado)');
+  });
+  const cb = document.getElementById('fisLey8496');
+  if(cb) cb.addEventListener('change', ()=>{ fiscalCfg().ley8496 = cb.checked; saveConfig(); rerender(); });
+}
 function comprobanteHTML(ym){
   const acc = comprobanteBreakdown(ym);
   const comps = Object.keys(acc).filter(c=>acc[c].total!==0).sort((a,b)=>acc[b].total-acc[a].total);
@@ -1577,6 +1689,8 @@ function renderResumen(){
 
     ${comprobanteHTML(currentMonth)}
 
+    ${fiscalHTML(currentMonth)}
+
     <div class="chart-box">
       <h3 style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:10px">Ingresos vs gastos por día</h3>
       ${barChart(keys)}
@@ -1657,6 +1771,7 @@ function renderResumen(){
 
   document.getElementById('prevMonth').addEventListener('click', ()=>{ currentMonth = shiftMonth(currentMonth,-1); renderResumen(); });
   document.getElementById('nextMonth').addEventListener('click', ()=>{ currentMonth = shiftMonth(currentMonth,1); renderResumen(); });
+  wireFiscal(currentMonth);
   main.querySelectorAll('[data-asis-day]').forEach(cell=>cell.addEventListener('click', ()=>{
     const sid = cell.dataset.asisStaff, dk = cell.dataset.asisDay;
     const dd = getDay(dk);
