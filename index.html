@@ -552,6 +552,7 @@ const LS_CTAS   = 'zc_ctas_v1';
 const DEFAULT_CONFIG = {
   mercaderia: ["CCU Cervezas","CCU Fernet","Zeta","Vital","Rotonda/Milagro","Milenium","Osola","Pejinakis","Gaseosas","Muzarella","Almacén","Dist. Mario","Carnicería","Verdulería","Especias"],
   mantenimiento: ["Art. de Limpieza","Descartables","Vajilla","Librería/Papelería","Plomería/Electricidad","Pintura","Otros"],
+  publicidad: ["Meta Ads","Google Ads"],
   impuestos: ["Sueldos","Adelanto de sueldo","Alquiler","Edesa","Gasnor","Claro","Rentas","Afip","Planes de Pago","Sadaic","Adocapif","Medisem","Seguro","Contador","Alquiler Depósito","Alarma","ART","Obra Social","Aportes / Contribuciones Patronales","SAC (aguinaldo prorrateado)","Vacaciones"],
   staff: [
     {id:'federico', name:'Federico Orellano', role:'Encargado', jornal:50000},
@@ -607,6 +608,7 @@ if(!CONFIG.formasPago){ CONFIG.formasPago = ["Efectivo","Transferencia","Tarjeta
 if(!Array.isArray(CONFIG.transfCols) || CONFIG.transfCols.length<2){ CONFIG.transfCols = ["",""]; saveJSON(LS_CONFIG, CONFIG); }
 ["Sueldos","Adelanto de sueldo","Alquiler"].forEach(c=>{ if(CONFIG.impuestos && !CONFIG.impuestos.includes(c)) CONFIG.impuestos.unshift(c); });
 if(!CONFIG.impBucket) CONFIG.impBucket = {};
+if(!Array.isArray(CONFIG.publicidad)) CONFIG.publicidad = ["Meta Ads","Google Ads"];
 (CONFIG.impuestos||[]).forEach(n=>{ if(CONFIG.impBucket[n]==null) CONFIG.impBucket[n] = LABOR_TAGGED_IMPUESTOS.includes(n) ? 'LABOR' : 'FIJO'; });
 saveJSON(LS_CONFIG, CONFIG);
 // migracion: pasar los items numericos de Mantenimiento e Impuestos a movimientos {concepto, detalle, pago, monto}
@@ -766,6 +768,8 @@ function totalMercaderia(d){ return sumMov(movByGroup(d,'mercaderia')); }
 function totalMantenimiento(d){ return sumMov(movByGroup(d,'mantenimiento')); }
 function totalImpuestos(d){ return sumMov(movByGroup(d,'impuestos')); }
 function totalExtras(d){ return sumMov(movByGroup(d,'extras')); }
+function pubList(){ if(!Array.isArray(CONFIG.publicidad)) CONFIG.publicidad = ["Meta Ads","Google Ads"]; return CONFIG.publicidad; }
+function totalPublicidad(d){ return sumMov(movByGroup(d,'publicidad')); }
 function totalPersonal(d){
   let t = 0;
   CONFIG.staff.forEach(s=>{
@@ -775,7 +779,7 @@ function totalPersonal(d){
   (d.personalExtra||[]).forEach(p=>{ if(p.trabajo!==false) t += Number(p.jornal)||0; });
   return t;
 }
-function totalGastos(d){ return totalMercaderia(d)+totalMantenimiento(d)+totalImpuestos(d)+totalExtras(d)+totalPersonal(d); }
+function totalGastos(d){ return totalMercaderia(d)+totalMantenimiento(d)+totalImpuestos(d)+totalPublicidad(d)+totalExtras(d)+totalPersonal(d); }
 function totalIngresos(d){ return sumItems(d.ingresos); }
 function resultado(d){ return totalIngresos(d) - totalGastos(d); }
 function denomsTotal(obj){ return (CONFIG.denominaciones||[]).reduce((a,v)=>a + (Number((obj||{})[v])||0)*v, 0); }
@@ -804,8 +808,8 @@ let openCards = {gastos:true, merc:true, mant:false, imp:false, extra:false, per
 let editingMov = -1;
 
 /* ============================ RENDER: HOY ============================ */
-function catColor(g){ return ({mercaderia:'var(--orange)',mantenimiento:'var(--gold)',impuestos:'#E74C3C',extras:'#9B59B6',personal:'#27AE60'})[g] || 'var(--muted)'; }
-function catLabel(g){ return ({mercaderia:'Mercader\u00eda',mantenimiento:'Mantenimiento',impuestos:'Sueldos, cargas y servicios',extras:'Extras',personal:'Personal (jornales)'})[g] || g; }
+function catColor(g){ return ({mercaderia:'var(--orange)',mantenimiento:'var(--gold)',impuestos:'#E74C3C',publicidad:'#1ABC9C',extras:'#9B59B6',personal:'#27AE60'})[g] || 'var(--muted)'; }
+function catLabel(g){ return ({mercaderia:'Mercader\u00eda',mantenimiento:'Mantenimiento',impuestos:'Sueldos, cargas y servicios',publicidad:'Publicidad',extras:'Extras',personal:'Personal (jornales)'})[g] || g; }
 const GSEP = '\u0001';
 const COMPROBANTES = ['Sin comprobante','Factura A','Factura B','Factura C','Presupuesto'];
 const COMP_IVA = {'Factura A':true};
@@ -833,7 +837,7 @@ function cardGastos(d){
   const editing = (editingMov>=0 && list[editingMov]) ? list[editingMov] : null;
   const gTot = totalGastos(d);
   const pagoOpts = (CONFIG.formasPago||[]).map(p=>`<option value="${escAttr(p)}"${(editing?editing.pago===p:p==='Efectivo')?' selected':''}>${p}</option>`).join('');
-  const groups = [['mercaderia','Mercader\u00eda',CONFIG.mercaderia],['mantenimiento','Mantenimiento',CONFIG.mantenimiento],['impuestos','Sueldos, cargas y servicios',CONFIG.impuestos]];
+  const groups = [['mercaderia','Mercader\u00eda',CONFIG.mercaderia],['mantenimiento','Mantenimiento',CONFIG.mantenimiento],['impuestos','Sueldos, cargas y servicios',CONFIG.impuestos],['publicidad','Publicidad',pubList()]];
   let conceptoOpts = '<option value="">Eleg\u00ed concepto\u2026</option>';
   if(editing && editing.group!=='extras'){ conceptoOpts = `<option value="${editing.group}${GSEP}${escAttr(editing.concepto)}" selected>${escAttr(editing.concepto)} (actual)</option>` + conceptoOpts; }
   groups.forEach(([gk,glabel,arr])=>{
@@ -841,7 +845,7 @@ function cardGastos(d){
   });
   conceptoOpts += `<optgroup label="Extras"><option value="extras${GSEP}"${editing&&editing.group==='extras'?' selected':''}>\u2795 Otro gasto (Extras)\u2026</option></optgroup>`;
 
-  const summaryCats = [['mercaderia'],['mantenimiento'],['impuestos'],['extras'],['personal']].map(([g])=>({g, v: (g==='mercaderia'?totalMercaderia(d):g==='mantenimiento'?totalMantenimiento(d):g==='impuestos'?totalImpuestos(d):g==='extras'?totalExtras(d):totalPersonal(d))}));
+  const summaryCats = [['mercaderia'],['mantenimiento'],['impuestos'],['publicidad'],['extras'],['personal']].map(([g])=>({g, v: (g==='mercaderia'?totalMercaderia(d):g==='mantenimiento'?totalMantenimiento(d):g==='impuestos'?totalImpuestos(d):g==='publicidad'?totalPublicidad(d):g==='extras'?totalExtras(d):totalPersonal(d))}));
   const maxv = Math.max(1, ...summaryCats.map(t=>Math.abs(t.v)));
 
   return `
@@ -1406,7 +1410,7 @@ function refreshCaja(d){
 }
 
 function refreshCardTotal(group, d){
-  const map = {mercaderia:['merc',totalMercaderia],mantenimiento:['mant',totalMantenimiento],impuestos:['imp',totalImpuestos],extras:['extra',totalExtras],personal:['pers',totalPersonal],personalExtra:['pers',totalPersonal]};
+  const map = {mercaderia:['merc',totalMercaderia],mantenimiento:['mant',totalMantenimiento],impuestos:['imp',totalImpuestos],publicidad:['pub',totalPublicidad],extras:['extra',totalExtras],personal:['pers',totalPersonal],personalExtra:['pers',totalPersonal]};
   const entry = map[group];
   if(!entry) return;
   const [cardKey, fn] = entry;
@@ -1495,9 +1499,9 @@ function renderResumen(){
   const list = keys.map(k=>getDay(k)).filter(dayHasData);
   const sumFn = fn => list.reduce((a,d)=>a+fn(d),0);
   const ing = sumFn(totalIngresos), gas = sumFn(totalGastos), res = ing-gas;
-  const cMerc = sumFn(totalMercaderia), cMant = sumFn(totalMantenimiento), cImp = sumFn(totalImpuestos), cExt = sumFn(totalExtras), cPers = sumFn(totalPersonal);
+  const cMerc = sumFn(totalMercaderia), cMant = sumFn(totalMantenimiento), cImp = sumFn(totalImpuestos), cExt = sumFn(totalExtras), cPers = sumFn(totalPersonal), cPub = sumFn(totalPublicidad);
   const cSue = cImp + cPers; // sueldos (jornales del personal) + cargas y servicios
-  const maxCat = Math.max(cMerc,cMant,cSue,cExt,1);
+  const maxCat = Math.max(cMerc,cMant,cSue,cPub,cExt,1);
 
   // indicadores adicionales
   const noches = list.filter(x=>totalIngresos(x)>0).length;
@@ -1517,6 +1521,7 @@ function renderResumen(){
     {label:'Mercadería', value:cMerc, color:'var(--orange)'},
     {label:'Mantenimiento', value:cMant, color:'var(--gold)'},
     {label:'Sueldos/cargas/serv.', value:cSue, color:'#E74C3C'},
+    {label:'Publicidad', value:cPub, color:'#1ABC9C'},
     {label:'Extras', value:cExt, color:'#9B59B6'}
   ];
   const egPago = {};
@@ -1559,7 +1564,7 @@ function renderResumen(){
 
     <div class="breakdown">
       <h3>Gastos por categoría</h3>
-      ${[['Mercadería',cMerc,'var(--orange)'],['Mantenimiento',cMant,'var(--gold)'],['Sueldos, cargas y servicios',cSue,'#E74C3C'],['Extras',cExt,'#9B59B6']].map(([name,val,color])=>`
+      ${[['Mercadería',cMerc,'var(--orange)'],['Mantenimiento',cMant,'var(--gold)'],['Sueldos, cargas y servicios',cSue,'#E74C3C'],['Publicidad',cPub,'#1ABC9C'],['Extras',cExt,'#9B59B6']].map(([name,val,color])=>`
         <div class="bd-row">
           <div class="bd-name">${name} <span class="bd-name-pct">${gas?pct(val/gas):''}</span></div>
           <div class="bd-bar-wrap"><div class="bd-bar" style="width:${(val/maxCat*100).toFixed(1)}%;background:${color}"></div></div>
@@ -1717,7 +1722,7 @@ function exportMonth(ym){
   if(keys.length===0){ showToast('No hay datos cargados este mes'); return; }
 
   const detalle = [['Fecha','Tipo','Categoría','Concepto','Monto']];
-  const resumenDiario = [['Fecha','Ingresos','Mercadería','Mantenimiento','Impuestos/Servicios','Extras','Personal','Total Gastos','Resultado','Caja Inicial (arqueo)','Caja Cierre Esperada','Caja Cierre Contada','Dif. Arqueo']];
+  const resumenDiario = [['Fecha','Ingresos','Mercadería','Mantenimiento','Impuestos/Servicios','Publicidad','Extras','Personal','Total Gastos','Resultado','Caja Inicial (arqueo)','Caja Cierre Esperada','Caja Cierre Contada','Dif. Arqueo']];
   const personal = [['Fecha','Persona','Rol','Trabajó','Jornal']];
 
   keys.forEach(k=>{
@@ -1731,7 +1736,7 @@ function exportMonth(ym){
     });
     d.personalExtra.forEach(r=>{ if(r.trabajo!==false) personal.push([k,r.nombre||'(eventual)','Eventual','Sí',Number(r.jornal)||0]); });
 
-    resumenDiario.push([k, totalIngresos(d), totalMercaderia(d), totalMantenimiento(d), totalImpuestos(d), totalExtras(d), totalPersonal(d), totalGastos(d), resultado(d), Number(d.caja.inicial)||0, cajaFinalCalc(d), denomsTotal(d.denomCierre), denomsTotal(d.denomCierre)-cajaFinalCalc(d)]);
+    resumenDiario.push([k, totalIngresos(d), totalMercaderia(d), totalMantenimiento(d), totalImpuestos(d), totalPublicidad(d), totalExtras(d), totalPersonal(d), totalGastos(d), resultado(d), Number(d.caja.inicial)||0, cajaFinalCalc(d), denomsTotal(d.denomCierre), denomsTotal(d.denomCierre)-cajaFinalCalc(d)]);
   });
 
   const totRow = ['TOTAL',
@@ -1743,6 +1748,7 @@ function exportMonth(ym){
     resumenDiario.slice(1).reduce((a,r)=>a+r[6],0),
     resumenDiario.slice(1).reduce((a,r)=>a+r[7],0),
     resumenDiario.slice(1).reduce((a,r)=>a+r[8],0),
+    resumenDiario.slice(1).reduce((a,r)=>a+r[9],0),
     '', '', '', ''];
   resumenDiario.push(totRow);
 
@@ -1806,6 +1812,7 @@ function renderEquipo(){
       <button data-seg="mercaderia" class="${equipoSeg==='mercaderia'?'active':''}">Mercadería</button>
       <button data-seg="mantenimiento" class="${equipoSeg==='mantenimiento'?'active':''}">Mantenim.</button>
       <button data-seg="impuestos" class="${equipoSeg==='impuestos'?'active':''}">Imp. y servicios</button>
+      <button data-seg="publicidad" class="${equipoSeg==='publicidad'?'active':''}">Publicidad</button>
       <button data-seg="usuarios" class="${equipoSeg==='usuarios'?'active':''}">Usuarios</button>
       <button data-seg="nube" class="${equipoSeg==='nube'?'active':''}">Nube</button>
     </div>
@@ -1898,6 +1905,7 @@ function renderEquipoBody(){
     });
   } else if(equipoSeg==='mercaderia' && PROV_UNI){ renderMercaderiaRO(body);
   } else {
+    if(equipoSeg==='publicidad') pubList();
     const list = CONFIG[equipoSeg];
     body.innerHTML = `
       <div class="breakdown">
@@ -2499,8 +2507,9 @@ function renderEstadisticas(){ return statScope==='anual' ? renderEstadisticasAn
 
 function itemBreakdown(ym){
   const list = daysInMonth(ym).map(k=>getDay(k)).filter(dayHasData);
-  const g = {mercaderia:{}, mantenimiento:{}, impuestos:{}};
-  ['mercaderia','mantenimiento','impuestos'].forEach(gr=>{ (CONFIG[gr]||[]).forEach(name=>{ if(name) g[gr][name]=0; }); });
+  const g = {mercaderia:{}, mantenimiento:{}, impuestos:{}, publicidad:{}};
+  pubList();
+  ['mercaderia','mantenimiento','impuestos','publicidad'].forEach(gr=>{ (CONFIG[gr]||[]).forEach(name=>{ if(name) g[gr][name]=0; }); });
   list.forEach(d=>{ (d.movimientos||[]).forEach(m=>{ if(g[m.group]){ const v=(Number(m.monto)||0)*(m.tipo==='E'?-1:1); const key=m.concepto||'(sin concepto)'; g[m.group][key]=(g[m.group][key]||0)+v; } }); });
   return g;
 }
@@ -2509,7 +2518,7 @@ function itemBreakdownHTML(ym){
   // Los jornales del personal se muestran dentro de "Sueldos"
   const persMes = daysInMonth(ym).reduce((a,k)=>a+totalPersonal(getDay(k)),0);
   if(persMes){ g.impuestos = g.impuestos || {}; g.impuestos['Sueldos'] = (Number(g.impuestos['Sueldos'])||0) + persMes; }
-  const secs = [['mercaderia','Mercader\u00eda'],['mantenimiento','Mantenimiento'],['impuestos','Sueldos, cargas y servicios']];
+  const secs = [['mercaderia','Mercader\u00eda'],['mantenimiento','Mantenimiento'],['impuestos','Sueldos, cargas y servicios'],['publicidad','Publicidad']];
   const html = secs.map(function(sec){
     const key=sec[0], label=sec[1];
     const items = Object.keys(g[key]).map(k=>[k, g[key][k]]).sort((a,b)=>b[1]-a[1]);
