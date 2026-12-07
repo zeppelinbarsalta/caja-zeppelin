@@ -846,10 +846,11 @@ function fiscalCalc(ym, depth){
   const list = daysInMonth(ym).filter(k=>DAYS[k]).map(k=>getDay(k)).filter(dayHasData);
   const ingCaja = list.reduce((a,d)=>a+totalIngresos(d),0);
   const arca = (m.arca && typeof m.arca==='object') ? m.arca : null;
-  const facturado = arca ? (Number(arca.facturado)||0) : ingCaja;
-  const debito = arca ? (Number(arca.ivaDebito)||0) : facturado*0.21/1.21;
+  const hasEmit = !!(arca && arca.facturado!=null), hasRec = !!(arca && arca.ivaCredito!=null);
+  const facturado = hasEmit ? (Number(arca.facturado)||0) : ingCaja;
+  const debito = hasEmit ? (Number(arca.ivaDebito)||0) : facturado*0.21/1.21;
   const acc = comprobanteBreakdown(ym);
-  const credCompras = arca ? (Number(arca.ivaCredito)||0) : Object.keys(acc).reduce((a,c)=>a+(acc[c].iva||0),0);
+  const credCompras = hasRec ? (Number(arca.ivaCredito)||0) : Object.keys(acc).reduce((a,c)=>a+(acc[c].iva||0),0);
   const pagadoF931 = list.reduce((a,d)=>a+(d.movimientos||[]).filter(x=>x.group==='impuestos' && x.concepto==='Aportes / Contribuciones Patronales' && x.tipo!=='E').reduce((s2,x)=>s2+(Number(x.monto)||0),0),0);
   const baseRem = fiscalHas(m.baseRem) ? (Number(m.baseRem)||0) : ((Number(f.factorF931)||0)>0 ? pagadoF931/Number(f.factorF931) : 0);
   const credContrib = baseRem*(Number(f.pctContrib)||0)/100;
@@ -862,7 +863,7 @@ function fiscalCalc(ym, depth){
   }
   const ivaResultado = debito - credCompras - credContrib - percIva - saldoAnt;
   const ivaPagar = Math.max(0, ivaResultado);
-  const netoVentas = arca && arca.netoVentas!=null ? (Number(arca.netoVentas)||0) : facturado/1.21;
+  const netoVentas = hasEmit && arca.netoVentas!=null ? (Number(arca.netoVentas)||0) : facturado/1.21;
   const alic = (Number(f.alicIIBB)||0) * (f.ley8496 ? 0.8 : 1);
   const iibbDet = netoVentas*alic/100;
   const retIibb = Number(m.retIibb)||0;
@@ -870,6 +871,76 @@ function fiscalCalc(ym, depth){
   const iibbPagar = Math.max(0, iibbResultado);
   return {arca, ingCaja, facturado, debito, credCompras, pagadoF931, baseRem, remManual:fiscalHas(m.baseRem),
           credContrib, percIva, saldoAnt, saldoManual:fiscalHas(m.saldoAnt), ivaResultado, ivaPagar, netoVentas, alic, iibbDet, retIibb, iibbResultado, iibbPagar};
+}
+/* ---- Importación de Mis Comprobantes (ARCA) ---- */
+function arcaNorm(h){ return String(h||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9%]+/g,' ').trim(); }
+function arcaNum(v){
+  if(typeof v==='number') return v;
+  let t = String(v==null?'':v).trim().replace(/[^\d,.\-]/g,''); if(!t) return 0;
+  const lc=t.lastIndexOf(','), ld=t.lastIndexOf('.');
+  if(lc>ld) t=t.replace(/\./g,'').replace(',','.'); else if(ld>lc && lc>=0) t=t.replace(/,/g,'');
+  else if(lc<0 && (t.match(/\./g)||[]).length>1) t=t.replace(/\./g,'');
+  return Number(t)||0;
+}
+function arcaFecha(v){
+  if(v instanceof Date && !isNaN(v)) return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
+  if(typeof v==='number' && v>20000 && v<80000){ const d=new Date(Math.round((v-25569)*86400000)); return d.toISOString().slice(0,10); }
+  const s=String(v||'').trim(); let m;
+  if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  if((m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+  return '';
+}
+async function arcaLeerArchivo(file){
+  if(typeof XLSX==='undefined') throw new Error('No cargó la librería de Excel. Recargá la página.');
+  let buf = new Uint8Array(await file.arrayBuffer()), name = file.name.toLowerCase();
+  if(name.endsWith('.zip')){
+    const z = XLSX.CFB.read(buf,{type:'array'});
+    const ent = z.FileIndex.map((e,i)=>({e,p:z.FullPaths[i]})).find(x=>x.e.type===2 && /\.(csv|txt|xlsx?)$/i.test(x.p));
+    if(!ent) throw new Error('El .zip no tiene un CSV o Excel adentro.');
+    buf = ent.e.content instanceof Uint8Array ? ent.e.content : new Uint8Array(ent.e.content); name = ent.p.toLowerCase();
+  }
+  let wb;
+  if(/\.(csv|txt)$/.test(name)){
+    let txt = new TextDecoder('utf-8').decode(buf);
+    if(txt.includes('�')) txt = new TextDecoder('windows-1252').decode(buf);
+    txt = txt.replace(/^﻿/,'');
+    const first = txt.split(/\r?\n/).find(l=>l.trim())||'';
+    const sep = (first.split(';').length >= first.split(',').length) ? ';' : ',';
+    const rows = txt.split(/\r?\n/).filter(l=>l.trim()).map(l=>{
+      const out=[]; let cur='', q=false;
+      for(let i=0;i<l.length;i++){ const c=l[i];
+        if(q){ if(c==='"'){ if(l[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+        else if(c==='"') q=true; else if(c===sep){ out.push(cur); cur=''; } else cur+=c; }
+      out.push(cur); return out; });
+    return rows;
+  }
+  wb = XLSX.read(buf,{type:'array',cellDates:true});
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});
+}
+function arcaResumir(rows, ym){
+  const hi = rows.findIndex(r=>{ const n=r.map(arcaNorm); return n.some(x=>x.includes('fecha')) && n.some(x=>x.includes('tipo')) && n.some(x=>/(^| )total$/.test(x)||x==='imp total'); });
+  if(hi<0) throw new Error('No reconozco el formato. Tiene que ser el archivo de Mis Comprobantes.');
+  const H = rows[hi].map(arcaNorm), idx = f=>H.findIndex(f), all = f=>H.map((h,i)=>f(h)?i:-1).filter(i=>i>=0);
+  const cFecha = idx(h=>h.startsWith('fecha')), cTipo = idx(h=>h.startsWith('tipo') && !h.includes('doc') && !h.includes('cambio'));
+  const cTot = idx(h=>h==='imp total'||h==='importe total'||h==='total');
+  const cTc = idx(h=>h.includes('tipo cambio')||h.includes('tipo de cambio')), cMon = idx(h=>h==='moneda');
+  let cNeto = all(h=>h==='total neto gravado'); if(!cNeto.length) cNeto = all(h=>h==='imp neto gravado'||h==='neto gravado'); if(!cNeto.length) cNeto = all(h=>/neto grav/.test(h) && !/no grav/.test(h));
+  const cNoGr = all(h=>/no grav/.test(h));
+  let cIva = all(h=>h==='total iva'); if(!cIva.length) cIva = all(h=>h==='iva'||h==='imp iva'); if(!cIva.length) cIva = all(h=>/^iva \d/.test(h));
+  if(cFecha<0||cTot<0) throw new Error('Faltan columnas de fecha o total en el archivo.');
+  const out = {n:0,total:0,total$:0,iva:0,neto:0,hasta:''};
+  for(const r of rows.slice(hi+1)){
+    const f = arcaFecha(r[cFecha]); if(!f) continue;
+    if(f.slice(0,7)!==ym){ out.total++; continue; }
+    const tipo = String(r[cTipo]||''), code = parseInt(tipo,10);
+    const nc = /cr[eé]d/i.test(tipo) || [3,8,13,53,203,208,213].includes(code);
+    let tc = cTc>=0 ? arcaNum(r[cTc]) : 1; const mon = cMon>=0 ? String(r[cMon]||'').trim().toUpperCase() : '';
+    if(!tc || mon==='PES' || mon==='$') tc = 1;
+    const sg = (nc?-1:1)*tc, sum = cols=>cols.reduce((a,c)=>a+arcaNum(r[c]),0);
+    out.total$ += sg*arcaNum(r[cTot]); out.iva += sg*sum(cIva); out.neto += sg*(sum(cNeto)+sum(cNoGr));
+    out.n++; if(f>out.hasta) out.hasta=f;
+  }
+  return out;
 }
 function fiscalHTML(ym){
   const f = fiscalCfg(), m = f.meses[ym] || {}, r = fiscalCalc(ym);
@@ -891,6 +962,19 @@ function fiscalHTML(ym){
         ? 'Datos de <b>ARCA</b> (Mis Comprobantes) hasta el <b>'+fiscalFecha(r.arca.hasta)+'</b> · actualizado el '+fiscalFecha(r.arca.at)+' · '+(r.arca.nEmit||0)+' emitidos, '+(r.arca.nRec||0)+' recibidos'
         : '<b>Sin datos de ARCA para este mes.</b> Se está estimando con los ingresos de la Caja ('+fmt(r.ingCaja)+'), que no es lo facturado.'}</div>
       <button class="mov-add" id="fisArcaBtn" style="white-space:nowrap;padding:8px 12px">\u21bb Actualizar desde ARCA</button>
+    </div>
+    <div id="fisArcaPanel" style="display:none;padding:10px;border:1px solid var(--border);border-radius:9px;margin-bottom:10px;font-size:12px;line-height:1.45">
+      <b>Actualizar con Mis Comprobantes (${monthLabel(ym)})</b>
+      <ol style="margin:6px 0 8px 18px;padding:0">
+        <li><a href="https://auth.afip.gob.ar/contribuyente_/login.xhtml" target="_blank" rel="noopener" style="color:var(--orange)">Entrá a ARCA</a> con la clave de Zeppbar \u2192 <b>Mis Comprobantes</b>.</li>
+        <li><b>Emitidos</b>: rango del mes \u2192 Buscar \u2192 descargá Excel o CSV.</li>
+        <li><b>Recibidos</b>: mismo rango \u2192 descargá Excel o CSV.</li>
+        <li>Subí los archivos acá (sirven .xlsx, .csv o .zip):</li>
+      </ol>
+      <label style="display:block;margin:4px 0">Emitidos: <input type="file" id="fisArcaEmit" accept=".csv,.xlsx,.xls,.zip,.txt"></label>
+      <label style="display:block;margin:4px 0">Recibidos: <input type="file" id="fisArcaRec" accept=".csv,.xlsx,.xls,.zip,.txt"></label>
+      <div id="fisArcaMsg" class="admin-hint" style="margin-top:6px">Podés subir uno solo; el otro queda como estaba. Sólo se toman los comprobantes de ${monthLabel(ym)}.</div>
+      ${r.arca ? '<button class="mov-add" id="fisArcaClear" style="margin-top:6px;padding:6px 10px">Borrar datos de ARCA del mes</button>' : ''}
     </div>
 
     <h3 style="margin-top:8px">IVA</h3>
@@ -922,13 +1006,33 @@ function wireFiscal(ym){
     if(raw==='') delete f.meses[ym][el.dataset.fis]; else f.meses[ym][el.dataset.fis] = parseNum(raw);
     saveConfig(); rerender();
   }));
-  const ab = document.getElementById('fisArcaBtn');
-  if(ab) ab.addEventListener('click', ()=>{
-    const frase = 'Actualizá ARCA de Zeppbar en la Caja ('+monthLabel(ym)+')';
-    try{ navigator.clipboard && navigator.clipboard.writeText(frase); }catch(e){}
-    window.open('https://auth.afip.gob.ar/contribuyente_/login.xhtml','_blank');
-    showToast('Ingresá a ARCA y pedile a Claude: "'+frase+'" (ya está copiado)');
-  });
+  const ab = document.getElementById('fisArcaBtn'), ap = document.getElementById('fisArcaPanel');
+  if(ab && ap) ab.addEventListener('click', ()=>{ ap.style.display = ap.style.display==='none' ? 'block' : 'none'; });
+  const msg = t=>{ const el=document.getElementById('fisArcaMsg'); if(el) el.innerHTML=t; };
+  const hook = (id, kind)=>{ const el=document.getElementById(id); if(!el) return;
+    el.addEventListener('change', async ()=>{
+      const file = el.files && el.files[0]; if(!file) return;
+      msg('Leyendo '+file.name+'\u2026');
+      try{
+        const res = arcaResumir(await arcaLeerArchivo(file), ym);
+        if(!res.n) throw new Error('No hay comprobantes de '+monthLabel(ym)+' en ese archivo'+(res.total?' ('+res.total+' filas de otros meses)':'')+'.');
+        const f = fiscalCfg(); if(!f.meses[ym]) f.meses[ym] = {};
+        const a = Object.assign({}, f.meses[ym].arca||{});
+        if(kind==='emit'){ a.facturado=res.total$; a.ivaDebito=res.iva; a.netoVentas=res.neto; a.nEmit=res.n; }
+        else { a.ivaCredito=res.iva; a.nRec=res.n; }
+        if(!a.hasta || res.hasta>a.hasta) a.hasta=res.hasta;
+        a.at = new Date().toISOString();
+        f.meses[ym].arca = a; saveConfig();
+        showToast((kind==='emit'?'Emitidos':'Recibidos')+': '+res.n+' comprobantes cargados');
+        rerender(); const p2=document.getElementById('fisArcaPanel'); if(p2) p2.style.display='block';
+        msg('\u2714 '+(kind==='emit'?'Emitidos':'Recibidos')+': '+res.n+' comprobantes, total '+fmt(res.total$)+', IVA '+fmt(res.iva)+'.');
+      }catch(e){ msg('<span style="color:#e74c3c">\u2716 '+String(e.message||e)+'</span>'); }
+      el.value='';
+    });
+  };
+  hook('fisArcaEmit','emit'); hook('fisArcaRec','rec');
+  const cl = document.getElementById('fisArcaClear');
+  if(cl) cl.addEventListener('click', ()=>{ const f=fiscalCfg(); if(f.meses[ym]){ delete f.meses[ym].arca; saveConfig(); rerender(); } });
   const cb = document.getElementById('fisLey8496');
   if(cb) cb.addEventListener('change', ()=>{ fiscalCfg().ley8496 = cb.checked; saveConfig(); rerender(); });
 }
