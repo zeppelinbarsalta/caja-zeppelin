@@ -104,6 +104,13 @@
   .asis-cal .ac-tot{padding:0 8px;font-weight:700;color:var(--muted);min-width:46px;width:46px;background:var(--surface);text-align:center}
   .asis-cal .ac-imp{padding:0 10px;font-weight:700;color:var(--gold);min-width:96px;width:96px;background:var(--surface);text-align:right;font-size:12px}
   .asis-cal thead .ac-tot, .asis-cal thead .ac-imp{z-index:3}
+  .asis-cal .ac-tot,.asis-cal .ac-imp{position:sticky;box-sizing:border-box;z-index:2}
+  .asis-cal .ac-imp{right:0}
+  .asis-cal .ac-tot{right:96px;border-left:1px solid var(--border)}
+  .asis-cal tfoot td{height:30px;font-weight:700;border-top:2px solid var(--border)}
+  .asis-cal tfoot .ac-name{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .asis-cal tfoot .ac-tot{color:var(--text)}
+  .asis-cal tfoot .ac-imp{font-size:13px}
   .transf-meta{display:flex;flex-direction:column;justify-content:center;min-width:60px;flex:0 0 auto;line-height:1.2}
   .transf-hora{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted)}
   .transf-user{font-size:10px;color:var(--muted2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:90px}
@@ -1851,6 +1858,7 @@ function renderResumen(){
         <div class="asis-cal-wrap"><table class="asis-cal">
           <thead><tr><th class="ac-name">Empleado</th>${head}<th class="ac-tot">D\u00edas</th><th class="ac-imp">Importe</th></tr></thead>
           <tbody>${body}</tbody>
+          <tfoot><tr><td class="ac-name">Total</td><td colspan="${meta.length}"></td><td class="ac-tot mono">${rows.reduce((a,r)=>a+r.count,0)}</td><td class="ac-imp mono">${fmt(rows.reduce((a,r)=>a+r.importe,0))}</td></tr></tfoot>
         </table></div>
       </div>`;
     })()}
