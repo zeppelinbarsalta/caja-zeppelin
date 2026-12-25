@@ -2936,15 +2936,12 @@ function ppJornales(){
       const a=(r[id]=r[id]||{}), b=(a[ym]=a[ym]||[0,0]); b[0]++; b[1]+=v; if(!primero[id]) primero[id]=k; }); });
   return {r, primero};
 }
-/* referencia: mitad del mejor mes de jornales del semestre, proporcional si empezó a trabajar durante el semestre */
-function ppReferencia(J, sid, per){
-  const y=per.slice(0,4), ms = per.slice(5)==='1' ? ['01','02','03','04','05','06'] : ['07','08','09','10','11','12'];
-  let best=0, mes=''; ms.forEach(m=>{ const v=((J.r[sid]||{})[y+'-'+m]||[0,0])[1]; if(v>best){ best=v; mes=y+'-'+m; } });
-  if(!best) return {best:0, mes:'', ref:0, prop:1};
-  const t = s=>{ const p=s.split('-').map(Number); return Date.UTC(p[0],p[1]-1,p[2])/864e5; };
-  const ini=t(y+'-'+ms[0]+'-01'), fin=t(y+'-'+ms[5]+(ms[5]==='06'?'-30':'-31')), f=t(J.primero[sid]);
-  const prop = f-ini>15 ? (fin-f+1)/(fin-ini+1) : 1;
-  return {best, mes, prop, ref:Math.round(best/2*prop)};
+/* lo percibido por una persona en un mes: jornales + vacaciones + otros (sin aguinaldo ni adelantos) */
+function ppPercibido(J, todos, sid, ym){ return todos.reduce((a,x)=>a+(x.sid===sid && x.fecha.slice(0,7)===ym && x.concepto!==PP_SAC && x.concepto!=='Adelanto de sueldo' ? x.monto : 0), ((J.r[sid]||{})[ym]||[0,0])[1]); }
+/* referencia del aguinaldo: mitad de lo percibido el último mes cerrado (o el último del semestre, si ya terminó). Mismo número que la tabla */
+function ppReferencia(J, todos, sid, per){
+  const fin = per.slice(0,4)+(per.slice(5)==='1'?'-06':'-12'), u = ppUltMes(9999), mes = u<fin ? u : fin, best = ppPercibido(J,todos,sid,mes);
+  return {best, mes, ref:Math.round(best/2)};
 }
 /* último mes cerrado (AAAA-MM); si se mira un año anterior, diciembre de ese año */
 function ppUltMes(y){ const t=todayStr(), a=+t.slice(0,4), m=+t.slice(5,7), u = m===1 ? (a-1)+'-12' : a+'-'+String(m-1).padStart(2,'0'); return y<+u.slice(0,4) ? y+'-12' : u; }
@@ -3011,10 +3008,10 @@ function ppLoteHTML(J, todos){
   const L = ppLote;
   return `<div class="breakdown"><h3>Cargar aguinaldos</h3>
     <div class="pp-lh"><label>Per\u00edodo<select class="mov-in" id="plPer">${ppPerOpts(L.per)}</select></label><label>Fecha de pago<input class="mov-in" type="date" id="plFecha" value="${L.fecha}"></label><label>Pago<select class="mov-in" id="plPago">${ppPagoOpts(L.pago)}</select></label></div>
-    <p class="cash-hint">La referencia es la mitad del mejor mes de jornales del semestre (proporcional si empez\u00f3 a mitad de camino). Tocala para usarla. El monto que vale es el de la liquidaci\u00f3n del contador.</p>
+    <p class="cash-hint">La referencia es la mitad de lo percibido el \u00faltimo mes. Tocala para usarla.</p>
     ${CONFIG.staff.filter(s=>!s.baja).map(s=>{
-      const ya = todos.filter(x=>x.sid===s.id && x.concepto===PP_SAC && x.periodo===L.per), R = ppReferencia(J,s.id,L.per), D = ppDraft[s.id]||{};
-      return `<div class="pp-lr"><div class="mov-c"><div class="mov-con">${ppEsc(s.name)}</div><div class="mov-det">${R.best?'Mejor mes: '+MESES[+R.mes.slice(5)-1]+' '+fmt(R.best)+(R.prop<1?' \u00b7 proporcional '+Math.round(R.prop*100)+'%':''):'Sin jornales en el semestre'}</div></div>
+      const ya = todos.filter(x=>x.sid===s.id && x.concepto===PP_SAC && x.periodo===L.per), R = ppReferencia(J,todos,s.id,L.per), D = ppDraft[s.id]||{};
+      return `<div class="pp-lr"><div class="mov-c"><div class="mov-con">${ppEsc(s.name)}</div><div class="mov-det">${MESES[+R.mes.slice(5)-1]+' '+R.mes.slice(0,4)+': '+(R.best?fmt(R.best):'sin pagos')}</div></div>
       ${ya.length?`<div class="pp-ok">\u2713 ${fmt(ya.reduce((a,x)=>a+x.monto,0))} el ${ppFecha(ya[0].fecha)}</div>`:`${R.ref?`<button class="pp-ref" data-plref="${ppEsc(s.id)}" data-v="${R.ref}">${fmt(R.ref)}</button>`:'<span></span>'}<input class="mov-in" type="text" inputmode="numeric" placeholder="Monto" data-plm="${ppEsc(s.id)}" value="${D.monto||''}"><select class="mov-in" data-plp="${ppEsc(s.id)}">${ppPagoOpts(D.pago||L.pago)}</select>`}</div>`; }).join('')}
     <button class="export-btn" id="plSave" style="margin-top:12px">Guardar</button></div>`;
 }
