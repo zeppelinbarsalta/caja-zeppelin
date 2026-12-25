@@ -784,7 +784,9 @@ function showToast(msg){
 function sumItems(o){ return Object.values(o||{}).reduce((a,b)=>a+(Number(b)||0),0); }
 function sumExtra(arr){ return (arr||[]).reduce((a,r)=>a+(Number(r.monto)||0),0); }
 function movByGroup(d,g){ return (d.movimientos||[]).filter(m=>m.group===g); }
-function sumMov(arr){ return (arr||[]).reduce((a,m)=>a+(Number(m.monto)||0)*(m.tipo==='E'?-1:1),0); }
+/* Un adelanto es a cuenta del jornal, que ya suma entero: sale de caja (arqueo) pero no es un gasto más (dic 2026) */
+function esAdelanto(m){ return m.group==='impuestos' && m.concepto==='Adelanto de sueldo'; }
+function sumMov(arr){ return (arr||[]).reduce((a,m)=>esAdelanto(m)?a:a+(Number(m.monto)||0)*(m.tipo==='E'?-1:1),0); }
 function totalMercaderia(d){ return sumMov(movByGroup(d,'mercaderia')); }
 function totalMantenimiento(d){ return sumMov(movByGroup(d,'mantenimiento')); }
 function totalImpuestos(d){ return sumMov(movByGroup(d,'impuestos')); }
@@ -837,7 +839,7 @@ const COMP_IVA = {'Factura A':true};
 function comprobanteBreakdown(ym){
   const list = daysInMonth(ym).map(k=>getDay(k)).filter(dayHasData);
   const acc = {};
-  list.forEach(d=>{ (d.movimientos||[]).forEach(m=>{ if(m.tipo==='E') return; const comp = m.comp || 'Sin comprobante'; if(!acc[comp]) acc[comp]={total:0,iva:0,neto:0}; acc[comp].total += (Number(m.monto)||0); }); });
+  list.forEach(d=>{ (d.movimientos||[]).forEach(m=>{ if(m.tipo==='E' || esAdelanto(m)) return; const comp = m.comp || 'Sin comprobante'; if(!acc[comp]) acc[comp]={total:0,iva:0,neto:0}; acc[comp].total += (Number(m.monto)||0); }); });
   Object.keys(acc).forEach(comp=>{ const t=acc[comp].total; if(COMP_IVA[comp]){ acc[comp].iva = t*0.21/1.21; acc[comp].neto = t-acc[comp].iva; } else { acc[comp].iva=0; acc[comp].neto=t; } });
   return acc;
 }
@@ -1115,7 +1117,7 @@ function cardGastos(d){
         ${list.length ? list.map((r,i)=>`
           <div class="mov-item">
             <span class="cat-chip" style="background:${catColor(r.group)}"></span>
-            <div class="mov-c"><div class="mov-con">${escAttr(r.concepto||'\u2014')}</div><div class="mov-det">${catLabel(r.group)}${r.sid?' \u00b7 '+escAttr(ppNombre(r.sid)):''}${r.detalle?' \u00b7 '+escAttr(r.detalle):''}${r.pago?' \u00b7 '+escAttr(r.pago):''}${(r.comp&&r.comp!=='Sin comprobante')?' \u00b7 '+escAttr(r.comp):''}</div></div>
+            <div class="mov-c"><div class="mov-con">${escAttr(r.concepto||'\u2014')}</div><div class="mov-det">${catLabel(r.group)}${r.sid?' \u00b7 '+escAttr(ppNombre(r.sid)):''}${r.detalle?' \u00b7 '+escAttr(r.detalle):''}${r.pago?' \u00b7 '+escAttr(r.pago):''}${esAdelanto(r)?' \u00b7 a cuenta del jornal, no suma como gasto':''}${(r.comp&&r.comp!=='Sin comprobante')?' \u00b7 '+escAttr(r.comp):''}</div></div>
             <div class="mov-monto mono ${r.tipo==='E'?'pos':'neg'}">${r.tipo==='E'?'+':''}${fmt(r.monto)}</div>
             ${r.pp ? '<span class="mov-det">Se edita en Pagos</span>' : `<button class="del" data-editmov="${i}" title="Editar">\u270e</button>
             <button class="del" data-delmov="${i}">\u2715</button>`}
@@ -1769,6 +1771,8 @@ function renderResumen(){
   const egPago = {};
   list.forEach(dd=>{
     (dd.movimientos||[]).forEach(m=>{ if(m.tipo==='E') return; const key = m.pago || 'Transferencia'; egPago[key] = (egPago[key]||0) + (Number(m.monto)||0); });
+    const ade = (dd.movimientos||[]).filter(m=>esAdelanto(m) && m.tipo!=='E').reduce((a,m)=>a+(Number(m.monto)||0),0);
+    if(ade && cPers>0) egPago['Transferencia'] = (egPago['Transferencia']||0) - ade;   // el jornal se paga con el adelanto ya descontado
     const per = totalPersonal(dd); if(per>0) egPago['Transferencia'] = (egPago['Transferencia']||0) + per;
   });
   const pagoColor = {'Efectivo':'#2ECC71','Tarjeta':'#3498DB','Transferencia':'#9B59B6','Mercado Pago':'#00B0FF','Cta. Cte.':'var(--gold)'};
@@ -1974,7 +1978,7 @@ function exportMonth(ym){
   keys.forEach(k=>{
     const d = getDay(k);
     Object.entries(d.ingresos).forEach(([key,val])=>{ if(val) detalle.push([k,'Ingreso','Ingresos',key,Number(val)]); });
-    (d.movimientos||[]).forEach(r=>{ if(r.monto){ const concepto = (r.concepto||'(sin nombre)') + (r.detalle?(' - '+r.detalle):''); detalle.push([k, r.tipo==='E'?'Ingreso extra':'Gasto', r.group, concepto, Number(r.monto)*(r.tipo==='E'?-1:1)]); } });
+    (d.movimientos||[]).forEach(r=>{ if(r.monto){ const concepto = (r.concepto||'(sin nombre)') + (r.detalle?(' - '+r.detalle):''); detalle.push([k, esAdelanto(r)?'Adelanto (a cuenta del jornal)':r.tipo==='E'?'Ingreso extra':'Gasto', r.group, concepto, Number(r.monto)*(r.tipo==='E'?-1:1)]); } });
 
     CONFIG.staff.forEach(s=>{
       const p = d.personal[s.id];
@@ -2622,6 +2626,7 @@ function monthAgg(ym){
     ventas += totalIngresos(d);
     labor  += totalPersonal(d);
     (d.movimientos||[]).forEach(m=>{
+      if(esAdelanto(m)) return;
       const v = (Number(m.monto)||0)*(m.tipo==='E'?-1:1);
       const b = movBucket(m);
       if(b==='COGS') cogs+=v; else if(b==='LABOR') labor+=v; else if(b==='FIJO') fijo+=v; else if(b!=='EXCL') varOp+=v;
@@ -2756,7 +2761,7 @@ function itemBreakdown(ym){
   const g = {mercaderia:{}, mantenimiento:{}, impuestos:{}, publicidad:{}};
   pubList();
   ['mercaderia','mantenimiento','impuestos','publicidad'].forEach(gr=>{ (CONFIG[gr]||[]).forEach(name=>{ if(name) g[gr][name]=0; }); });
-  list.forEach(d=>{ (d.movimientos||[]).forEach(m=>{ if(g[m.group]){ const v=(Number(m.monto)||0)*(m.tipo==='E'?-1:1); const key=m.concepto||'(sin concepto)'; g[m.group][key]=(g[m.group][key]||0)+v; } }); });
+  list.forEach(d=>{ (d.movimientos||[]).forEach(m=>{ if(g[m.group] && !esAdelanto(m)){ const v=(Number(m.monto)||0)*(m.tipo==='E'?-1:1); const key=m.concepto||'(sin concepto)'; g[m.group][key]=(g[m.group][key]||0)+v; } }); });
   return g;
 }
 function itemBreakdownHTML(ym){
