@@ -79,6 +79,19 @@
   .transf-col-name{width:100%;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 10px;font-size:13px;font-weight:600;margin-bottom:8px}
   .transf-subtotal{font-size:12px;color:var(--muted);text-align:right;margin-top:8px;border-top:1px solid var(--border);padding-top:6px}
   @media(max-width:520px){ .transf-cols{grid-template-columns:1fr} }
+  .pp-t{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px}
+  .pp-t th,.pp-t td{padding:9px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)}
+  .pp-t th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+  .pp-t th:first-child,.pp-t td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+  .pp-t tbody tr{cursor:pointer} .pp-t tbody tr:hover td{background:var(--surface2)}
+  .pp-t .pp-tot{font-weight:700;color:var(--gold)} .pp-t .pp-ade,.pp-0{color:var(--muted)}
+  .pp-t tfoot td{font-weight:700;border-top:2px solid var(--border)}
+  .pp-acc{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap} .pp-acc>*{flex:1 1 130px;margin:0;width:auto}
+  .pp-lh{display:grid;grid-template-columns:repeat(3,1fr);gap:8px} .pp-lh label{font-size:11px;color:var(--muted)} .pp-lh .mov-in{margin-top:4px;min-width:0}
+  .pp-lr{display:grid;grid-template-columns:minmax(0,1fr) 100px 120px 132px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)} .pp-lr .mov-in{margin:0;min-width:0}
+  .pp-lr input{text-align:right} .pp-ref{background:none;border:1px dashed var(--border);border-radius:9px;color:var(--gold);font-size:12.5px;padding:9px 4px;cursor:pointer}
+  .pp-ok{grid-column:2/-1;text-align:right;color:var(--green);font-size:13px} .mov-in.pp-asig{width:150px;flex:none;margin:0}
+  @media(max-width:640px){ .pp-lh{grid-template-columns:1fr 1fr} .pp-lr{grid-template-columns:92px 1fr 1fr} .pp-lr .mov-c{grid-column:1/-1} .pp-ok{grid-column:1/-1;text-align:left} }
   .asis-row{padding:9px 0;border-bottom:1px solid var(--border)}
   .asis-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
   .asis-name{font-size:14px}
@@ -544,6 +557,7 @@
   <button data-tab="hoy" class="navbtn"><span class="ic">📋</span><span class="lb">Hoy</span></button>
   <button data-tab="resumen" class="navbtn"><span class="ic">📊</span><span class="lb">Resumen</span></button>
   <button data-tab="estadisticas" class="navbtn"><span class="ic">📈</span><span class="lb">Stats</span></button>
+  <button data-tab="pagos" class="navbtn"><span class="ic">💵</span><span class="lb">Pagos</span></button>
   <button data-tab="historial" class="navbtn"><span class="ic">🗓️</span><span class="lb">Historial</span></button>
   <button data-tab="equipo" class="navbtn"><span class="ic">👥</span><span class="lb">Equipo</span></button>
 </nav>
@@ -1084,6 +1098,7 @@ function cardGastos(d){
       <div class="mov-form">
         <select class="mov-in" id="gConcepto">${conceptoOpts}</select>
         <input class="mov-in" id="gConceptoOtro" type="text" placeholder="Concepto del extra" style="display:${editing&&editing.group==='extras'?'':'none'}" value="${editing&&editing.group==='extras'?escAttr(editing.concepto):''}">
+        <select class="mov-in" id="gEmp" style="display:${ppEsPersonal(editing)?'':'none'}">${ppStaffOpts((editing&&editing.sid)||'','\u00bfDe qu\u00e9 empleado?')}</select>
         <input class="mov-in" id="gDetalle" type="text" placeholder="Detalle (proveedor / factura, opcional)" value="${editing?escAttr(editing.detalle||''):''}">
         <select class="mov-in" id="gComp" style="margin-top:7px">${COMPROBANTES.map(c=>'<option value="'+c+'"'+(editing&&editing.comp===c?' selected':'')+'>'+c+'</option>').join('')}</select>
         <div class="mov-row2">
@@ -1100,10 +1115,10 @@ function cardGastos(d){
         ${list.length ? list.map((r,i)=>`
           <div class="mov-item">
             <span class="cat-chip" style="background:${catColor(r.group)}"></span>
-            <div class="mov-c"><div class="mov-con">${escAttr(r.concepto||'\u2014')}</div><div class="mov-det">${catLabel(r.group)}${r.detalle?' \u00b7 '+escAttr(r.detalle):''}${r.pago?' \u00b7 '+escAttr(r.pago):''}${(r.comp&&r.comp!=='Sin comprobante')?' \u00b7 '+escAttr(r.comp):''}</div></div>
+            <div class="mov-c"><div class="mov-con">${escAttr(r.concepto||'\u2014')}</div><div class="mov-det">${catLabel(r.group)}${r.sid?' \u00b7 '+escAttr(ppNombre(r.sid)):''}${r.detalle?' \u00b7 '+escAttr(r.detalle):''}${r.pago?' \u00b7 '+escAttr(r.pago):''}${(r.comp&&r.comp!=='Sin comprobante')?' \u00b7 '+escAttr(r.comp):''}</div></div>
             <div class="mov-monto mono ${r.tipo==='E'?'pos':'neg'}">${r.tipo==='E'?'+':''}${fmt(r.monto)}</div>
-            <button class="del" data-editmov="${i}" title="Editar">\u270e</button>
-            <button class="del" data-delmov="${i}">\u2715</button>
+            ${r.pp ? '<span class="mov-det">Se edita en Pagos</span>' : `<button class="del" data-editmov="${i}" title="Editar">\u270e</button>
+            <button class="del" data-delmov="${i}">\u2715</button>`}
           </div>`).join('') : '<div class="empty" style="padding:12px 0">Sin gastos cargados hoy</div>'}
       </div>
       <div class="cat-summary">
@@ -1486,6 +1501,8 @@ function bindHoyEvents(d){
       const isExtra = gConcepto.value.split(GSEP)[0] === 'extras';
       gOtro.style.display = isExtra ? '' : 'none';
       if(isExtra) gOtro.focus();
+      const gp = gConcepto.value.split(GSEP);
+      document.getElementById('gEmp').style.display = ppEsPersonal({group:gp[0], concepto:gp[1]}) ? '' : 'none';
     });
   }
   main.querySelectorAll('#gTipo [data-tipo]').forEach(b=>{
@@ -1508,11 +1525,13 @@ function bindHoyEvents(d){
       const monto = parseNum(document.getElementById('gMonto').value)||0;
       if(!monto){ showToast('Ingres\u00e1 un monto'); return; }
       const comp = (document.getElementById('gComp')||{}).value || 'Sin comprobante';
+      const sid = ppEsPersonal({group, concepto}) ? document.getElementById('gEmp').value : '';
+      const conSid = o => { if(sid) o.sid = sid; else delete o.sid; return o; };
       if(editingMov>=0 && d.movimientos[editingMov]){
-        d.movimientos[editingMov] = Object.assign({}, d.movimientos[editingMov], {group, concepto, detalle, pago, comp, tipo:gTipo, monto});
+        d.movimientos[editingMov] = conSid(Object.assign({}, d.movimientos[editingMov], {group, concepto, detalle, pago, comp, tipo:gTipo, monto}));
         editingMov = -1;
       } else {
-        d.movimientos.push({group, concepto, detalle, pago, comp, tipo:gTipo, monto});
+        d.movimientos.push(conSid({group, concepto, detalle, pago, comp, tipo:gTipo, monto}));
       }
       saveDays(); openCards.gastos = true; renderHoy();
     });
@@ -2207,7 +2226,7 @@ let ADMIN = loadJSON(LS_ADMIN, {});   // { 'YYYY-MM': [ {dia, concepto, detalle,
   if(loadJSON('zc_admin_migrated', false)) return;
   const bg = {COGS:'mercaderia', LABOR:'impuestos', FIJO:'impuestos', VAR:'mantenimiento', EXCL:'extras'};
   let changed=false;
-  Object.keys(ADMIN||{}).forEach(ym=>{
+  Object.keys(ADMIN||{}).filter(ym=>/^\d{4}-\d{2}$/.test(ym)).forEach(ym=>{
     (ADMIN[ym]||[]).forEach(m=>{
       const day = ym + '-01';
       if(!DAYS[day]) DAYS[day] = blankDay();
@@ -2221,7 +2240,7 @@ let ADMIN = loadJSON(LS_ADMIN, {});   // { 'YYYY-MM': [ {dia, concepto, detalle,
   saveJSON('zc_admin_migrated', true);
 })();
 
-const ALL_TABS = ['hoy','resumen','estadisticas','historial','equipo'];
+const ALL_TABS = ['hoy','resumen','estadisticas','pagos','historial','equipo'];
 const ASSIGNABLE_TABS = ['hoy','resumen','estadisticas','historial']; // equipo = solo admin
 const TAB_NAMES = {hoy:'Hoy',resumen:'Resumen',estadisticas:'Estadisticas',historial:'Historial',equipo:'Equipo / Ajustes'};
 const BUCKETS = [['COGS','Mercaderia (COGS)'],['LABOR','Laboral'],['FIJO','Fijo'],['VAR','Variable'],['EXCL','Excluir']];
@@ -2335,7 +2354,7 @@ function mergeRemote(remote){
   ['config','ctas','admin','users'].forEach(k=>{ if(loc[k]) n++; });
   if(loc.config){ CONFIG=loc.config; saveJSON(LS_CONFIG, CONFIG); }
   if(loc.ctas){ CTAS=loc.ctas; saveJSON(LS_CTAS, CTAS); }
-  if(loc.admin){ ADMIN=loc.admin; saveJSON(LS_ADMIN, ADMIN); }
+  if(loc.admin){ ADMIN=ppMergeAdmin(loc.admin, remote.admin); saveJSON(LS_ADMIN, ADMIN); if(ppSyncTodo()) saveJSON(LS_DAYS, DAYS); }
   if(loc.users){ USERS=loc.users; ensureUsers(); }
   return n;
 }
@@ -2847,6 +2866,222 @@ function renderEstadisticasAnual(){
   wireScopeToggle();
 }
 
+/* ============================ PAGOS AL PERSONAL (dic 2026) ============================
+   Registro por empleado. El detalle vive en ADMIN.pagos (el backend nunca se lo manda a los usuarios "solo Hoy").
+   En el día queda un único movimiento con el total por concepto (pp:true), que se regenera desde acá:
+   así Resumen, Stats y arqueo siguen saliendo de DAYS sin cargar nada dos veces. */
+const PP_SAC = 'SAC (aguinaldo prorrateado)';
+const PP_CONC = [[PP_SAC,'Aguinaldo (SAC)'],['Adelanto de sueldo','Adelanto de sueldo'],['Vacaciones','Vacaciones'],['Sueldos','Otro pago (fuera del jornal)']];
+let ppYear = Number(todayStr().slice(0,4)), ppSel = null, ppModo = '', ppEdit = null, ppDraft = {}, ppLote = null;
+function ppEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function ppEsPersonal(m){ return m && m.group==='impuestos' && PP_CONC.some(c=>c[0]===m.concepto); }
+function ppConcLabel(c){ const x = PP_CONC.find(p=>p[0]===c); return x ? x[1] : c; }
+function ppList(){ if(!Array.isArray(ADMIN.pagos)) ADMIN.pagos = []; return ADMIN.pagos; }
+function ppVivos(){ return (Array.isArray(ADMIN.pagos)?ADMIN.pagos:[]).filter(p=>p && !p.del); }
+function ppNombre(sid){
+  const s = CONFIG.staff.find(x=>x.id===sid) || DEFAULT_CONFIG.staff.find(x=>x.id===sid);
+  if(s) return s.name || '(sin nombre)';
+  const p = ppVivos().find(x=>x.sid===sid && x.nombre); return p ? p.nombre : sid;
+}
+function ppFecha(f){ return f.slice(8,10)+'/'+f.slice(5,7)+'/'+f.slice(2,4); }
+/* período de aguinaldo: 'AAAA-1' o 'AAAA-2' */
+function ppPeriodoDe(f){ const y=+f.slice(0,4), m=+f.slice(5,7); return m<=4 ? (y-1)+'-2' : (m<=11 ? y+'-1' : y+'-2'); }
+function ppPerLabel(p){ return p ? p.slice(5)+'\u00b0 aguinaldo '+p.slice(0,4) : ''; }
+function ppMergeAdmin(loc, rem){
+  const out = Object.assign({}, rem||{}, loc||{}), m = new Map();
+  [].concat((rem&&rem.pagos)||[], (loc&&loc.pagos)||[]).forEach(p=>{ const a=m.get(p.id); if(!a || (p.ts||0)>=(a.ts||0)) m.set(p.id,p); });
+  if(m.size) out.pagos = [...m.values()];
+  return out;
+}
+/* regenera los totales del día a partir de los pagos. Devuelve true si cambió algo */
+function ppSyncDia(f){
+  const g = {};
+  ppVivos().filter(p=>p.fecha===f).forEach(p=>{ const k=[p.concepto,p.periodo||'',p.pago||''].join('|'); const x=g[k]=g[k]||{c:p.concepto,per:p.periodo||'',pago:p.pago||'',t:0,ids:{}}; x.t+=Number(p.monto)||0; x.ids[p.sid]=1; });
+  const nuevos = Object.keys(g).sort().map(k=>{ const x=g[k], n=Object.keys(x.ids).length; return {group:'impuestos', concepto:x.c, detalle:(x.per?ppPerLabel(x.per)+' \u00b7 ':'')+n+(n===1?' empleado':' empleados'), pago:x.pago, comp:'Sin comprobante', tipo:'S', monto:x.t, pp:true}; });
+  if(!DAYS[f] && !nuevos.length) return false;
+  const d = getDay(f), viejos = d.movimientos.filter(m=>m.pp);
+  if(JSON.stringify(viejos)===JSON.stringify(nuevos)) return false;
+  d.movimientos = d.movimientos.filter(m=>!m.pp).concat(nuevos);
+  return true;
+}
+function ppSyncTodo(){
+  const fs = new Set(ppVivos().map(p=>p.fecha));
+  Object.keys(DAYS).forEach(k=>{ if(((DAYS[k]||{}).movimientos||[]).some(m=>m.pp)) fs.add(k); });
+  let ch = false; fs.forEach(f=>{ if(ppSyncDia(f)) ch = true; });
+  return ch;
+}
+function ppGuardar(fechas){ [...new Set(fechas)].forEach(ppSyncDia); saveJSON(LS_ADMIN, ADMIN); saveDays(); }
+function ppNuevo(o){ const t=Date.now(); return Object.assign({id:'g'+t.toString(36)+Math.random().toString(36).slice(2,7), ts:t, por:(currentUser&&currentUser.name)||''}, o); }
+/* todo lo pagado aparte del jornal: pagos de esta pestaña + lo cargado suelto en Hoy */
+function ppTodos(){
+  const out = ppVivos().map(p=>({src:'p', id:p.id, sid:p.sid, fecha:p.fecha, concepto:p.concepto, periodo:p.periodo||'', pago:p.pago, monto:Number(p.monto)||0, nota:p.nota||''}));
+  Object.keys(DAYS).forEach(k=>{ if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) return; ((DAYS[k]||{}).movimientos||[]).forEach((m,i)=>{
+    if(m.pp || !ppEsPersonal(m) || !(Number(m.monto)||0)) return;
+    out.push({src:'d', ix:i, sid:m.sid||'', fecha:k, concepto:m.concepto, periodo:m.concepto===PP_SAC?ppPeriodoDe(k):'', pago:m.pago, monto:(Number(m.monto)||0)*(m.tipo==='E'?-1:1), nota:m.detalle||''});
+  }); });
+  return out.sort((a,b)=>b.fecha.localeCompare(a.fecha));
+}
+function ppEnAnio(x,y){ return x.concepto===PP_SAC && x.periodo ? +x.periodo.slice(0,4)===y : +x.fecha.slice(0,4)===y; }
+/* jornales por persona y mes: {sid:{'AAAA-MM':[dias,importe]}} + primer día trabajado */
+function ppJornales(){
+  const r = {}, primero = {};
+  Object.keys(DAYS).sort().forEach(k=>{ if(!/^\d{4}-/.test(k)) return; const per=(DAYS[k]||{}).personal||{};
+    Object.keys(per).forEach(id=>{ const p=per[id]; if(!p||!p.trabajo) return; const s=CONFIG.staff.find(x=>x.id===id);
+      const v = typeof p.jornal==='number' ? p.jornal : (Number(s&&s.jornal)||0), ym=k.slice(0,7);
+      const a=(r[id]=r[id]||{}), b=(a[ym]=a[ym]||[0,0]); b[0]++; b[1]+=v; if(!primero[id]) primero[id]=k; }); });
+  return {r, primero};
+}
+/* referencia: mitad del mejor mes de jornales del semestre, proporcional si empezó a trabajar durante el semestre */
+function ppReferencia(J, sid, per){
+  const y=per.slice(0,4), ms = per.slice(5)==='1' ? ['01','02','03','04','05','06'] : ['07','08','09','10','11','12'];
+  let best=0, mes=''; ms.forEach(m=>{ const v=((J.r[sid]||{})[y+'-'+m]||[0,0])[1]; if(v>best){ best=v; mes=y+'-'+m; } });
+  if(!best) return {best:0, mes:'', ref:0, prop:1};
+  const t = s=>{ const p=s.split('-').map(Number); return Date.UTC(p[0],p[1]-1,p[2])/864e5; };
+  const ini=t(y+'-'+ms[0]+'-01'), fin=t(y+'-'+ms[5]+(ms[5]==='06'?'-30':'-31')), f=t(J.primero[sid]);
+  const prop = f-ini>15 ? (fin-f+1)/(fin-ini+1) : 1;
+  return {best, mes, prop, ref:Math.round(best/2*prop)};
+}
+function ppPagoOpts(v){ return (CONFIG.formasPago||[]).map(p=>`<option value="${ppEsc(p)}"${p===v?' selected':''}>${ppEsc(p)}</option>`).join(''); }
+function ppStaffOpts(v, vacio){
+  let h = vacio!=null ? `<option value="">${vacio}</option>` : '';
+  const ids = CONFIG.staff.map(s=>s.id);
+  CONFIG.staff.filter(s=>!s.baja || s.id===v).forEach(s=>{ h += `<option value="${ppEsc(s.id)}"${s.id===v?' selected':''}>${ppEsc(s.name||'(sin nombre)')}</option>`; });
+  const otros = CONFIG.staff.filter(s=>s.baja && s.id!==v).map(s=>s.id).concat(Object.keys(ppJornales().r).filter(i=>!ids.includes(i)));
+  if(v && !ids.includes(v) && !otros.includes(v)) otros.push(v);
+  if(otros.length) h += '<optgroup label="Ya no trabajan">'+otros.map(i=>`<option value="${ppEsc(i)}"${i===v?' selected':''}>${ppEsc(ppNombre(i))}</option>`).join('')+'</optgroup>';
+  return h;
+}
+function ppPerOpts(v){ const y=Number(todayStr().slice(0,4)); return [y+'-2',y+'-1',(y-1)+'-2'].concat([v]).filter((x,i,a)=>x&&a.indexOf(x)===i).map(p=>`<option value="${p}"${p===v?' selected':''}>${ppPerLabel(p)}</option>`).join(''); }
+
+function renderPagos(){
+  if(ppSel) return renderPagosFicha(ppSel);
+  const J = ppJornales(), todos = ppTodos(), y = ppYear, F = {};
+  const fila = id => F[id] = F[id] || {id, jor:0, ade:0, vac:0, s1:0, s2:0, otr:0};
+  CONFIG.staff.filter(s=>!s.baja).forEach(s=>fila(s.id));
+  Object.keys(J.r).forEach(id=>{ Object.keys(J.r[id]).forEach(ym=>{ if(+ym.slice(0,4)===y) fila(id).jor += J.r[id][ym][1]; }); });
+  const sueltos = [];
+  todos.filter(x=>ppEnAnio(x,y)).forEach(x=>{
+    if(!x.sid){ sueltos.push(x); return; }
+    const f = fila(x.sid);
+    if(x.concepto===PP_SAC) f[x.periodo.slice(5)==='1'?'s1':'s2'] += x.monto;
+    else if(x.concepto==='Vacaciones') f.vac += x.monto; else if(x.concepto==='Adelanto de sueldo') f.ade += x.monto; else f.otr += x.monto;
+  });
+  const rows = Object.values(F).sort((a,b)=>ppNombre(a.id).localeCompare(ppNombre(b.id),'es',{sensitivity:'base'}));
+  const tot = f=>f.jor+f.vac+f.s1+f.s2+f.otr, T = {jor:0,ade:0,vac:0,s1:0,s2:0,otr:0};
+  rows.forEach(f=>Object.keys(T).forEach(k=>T[k]+=f[k]));
+  const c = v => v ? fmt(v) : '<span class="pp-0">\u2013</span>';
+  const cols = f=>`<td class="mono">${c(f.jor)}</td><td class="mono">${c(f.vac)}</td><td class="mono">${c(f.s1)}</td><td class="mono">${c(f.s2)}</td><td class="mono">${c(f.otr)}</td><td class="mono pp-tot">${c(tot(f))}</td><td class="mono pp-ade">${c(f.ade)}</td>`;
+  main.innerHTML = `
+    <h2 class="section-title">Pagos al personal</h2>
+    <div class="month-pill"><button id="ppPrev">\u2039</button><div class="mlabel">${y}</div><button id="ppNext">\u203a</button></div>
+    <div class="pp-acc"><button class="mov-add" id="ppLoteBtn">Cargar aguinaldos</button><button class="add-btn" id="ppUnoBtn">+ Cargar otro pago</button><button class="add-btn" id="ppXls">\u2193 Excel</button></div>
+    ${ppModo==='lote'?ppLoteHTML(J,todos):''}${ppModo==='uno'?ppFormHTML():''}
+    <div class="breakdown"><h3>Cu\u00e1nto cobr\u00f3 cada uno \u00b7 ${y}</h3>
+      <p class="cash-hint">Toc\u00e1 un nombre para ver todos sus pagos. Los jornales salen de la asistencia. Los adelantos no se suman al total porque son a cuenta del jornal.</p>
+      <div class="asis-cal-wrap"><table class="pp-t"><thead><tr><th>Empleado</th><th>Jornales</th><th>Vacaciones</th><th>1\u00b0 aguin.</th><th>2\u00b0 aguin.</th><th>Otros</th><th>Total</th><th>Adelantos</th></tr></thead>
+      <tbody>${rows.map(f=>`<tr data-ppsel="${ppEsc(f.id)}"><td>${ppEsc(ppNombre(f.id))}</td>${cols(f)}</tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td>${cols(T)}</tr></tfoot></table></div></div>
+    ${sueltos.length?`<div class="breakdown"><h3>Sin empleado asignado \u00b7 ${sueltos.length}</h3>
+      <p class="cash-hint">Cargados en Hoy sin decir de qui\u00e9n son. Eleg\u00ed la persona y pasan a su ficha; el monto y el d\u00eda no cambian. Si un pago fue para varios, dejalo sin asignar.</p>
+      ${sueltos.map(x=>`<div class="mov-item"><div class="mov-c"><div class="mov-con">${ppEsc(ppConcLabel(x.concepto))} \u00b7 <span class="mono">${fmt(x.monto)}</span></div><div class="mov-det">${ppFecha(x.fecha)}${x.nota?' \u00b7 '+ppEsc(x.nota):''}</div></div><select class="mov-in pp-asig" data-ppasig="${x.fecha}|${x.ix}">${ppStaffOpts('','Asignar a\u2026')}</select></div>`).join('')}</div>`:''}`;
+  const on = (id,fn)=>{ const e=document.getElementById(id); if(e) e.addEventListener('click',fn); };
+  on('ppPrev',()=>{ ppYear--; renderPagos(); }); on('ppNext',()=>{ ppYear++; renderPagos(); });
+  on('ppLoteBtn',()=>{ ppModo = ppModo==='lote'?'':'lote'; ppEdit=null; renderPagos(); });
+  on('ppUnoBtn',()=>{ ppModo = ppModo==='uno'?'':'uno'; ppEdit=null; renderPagos(); });
+  on('ppXls',()=>ppExcel(rows, todos, tot));
+  main.querySelectorAll('[data-ppsel]').forEach(r=>r.addEventListener('click',()=>{ ppSel=r.dataset.ppsel; ppModo=''; renderPagos(); window.scrollTo(0,0); }));
+  main.querySelectorAll('[data-ppasig]').forEach(s=>s.addEventListener('change',()=>{ if(!s.value) return; const p=s.dataset.ppasig.split('|'); const m=DAYS[p[0]] && DAYS[p[0]].movimientos[+p[1]]; if(ppEsPersonal(m)){ m.sid=s.value; saveDays(); showToast('Asignado a '+ppNombre(s.value)); } renderPagos(); }));
+  ppBindLote(); ppBindForm();
+  formatAllNumInputs(main);
+}
+/* ---- aguinaldos de todos juntos ---- */
+function ppLoteHTML(J, todos){
+  if(!ppLote) ppLote = {fecha:todayStr(), per:todayStr().slice(0,4)+(+todayStr().slice(5,7)>=11||+todayStr().slice(5,7)<=4?'-2':'-1'), pago:'Transferencia'};
+  if(+todayStr().slice(5,7)<=4 && !ppLote.tocado) ppLote.per = ppPeriodoDe(todayStr());
+  const L = ppLote;
+  return `<div class="breakdown"><h3>Cargar aguinaldos</h3>
+    <div class="pp-lh"><label>Per\u00edodo<select class="mov-in" id="plPer">${ppPerOpts(L.per)}</select></label><label>Fecha de pago<input class="mov-in" type="date" id="plFecha" value="${L.fecha}"></label><label>Pago<select class="mov-in" id="plPago">${ppPagoOpts(L.pago)}</select></label></div>
+    <p class="cash-hint">La referencia es la mitad del mejor mes de jornales del semestre (proporcional si empez\u00f3 a mitad de camino). Tocala para usarla. El monto que vale es el de la liquidaci\u00f3n del contador.</p>
+    ${CONFIG.staff.filter(s=>!s.baja).map(s=>{
+      const ya = todos.filter(x=>x.sid===s.id && x.concepto===PP_SAC && x.periodo===L.per), R = ppReferencia(J,s.id,L.per), D = ppDraft[s.id]||{};
+      return `<div class="pp-lr"><div class="mov-c"><div class="mov-con">${ppEsc(s.name)}</div><div class="mov-det">${R.best?'Mejor mes: '+MESES[+R.mes.slice(5)-1]+' '+fmt(R.best)+(R.prop<1?' \u00b7 proporcional '+Math.round(R.prop*100)+'%':''):'Sin jornales en el semestre'}</div></div>
+      ${ya.length?`<div class="pp-ok">\u2713 ${fmt(ya.reduce((a,x)=>a+x.monto,0))} el ${ppFecha(ya[0].fecha)}</div>`:`${R.ref?`<button class="pp-ref" data-plref="${ppEsc(s.id)}" data-v="${R.ref}">${fmt(R.ref)}</button>`:'<span></span>'}<input class="mov-in" type="text" inputmode="numeric" placeholder="Monto" data-plm="${ppEsc(s.id)}" value="${D.monto||''}"><select class="mov-in" data-plp="${ppEsc(s.id)}">${ppPagoOpts(D.pago||L.pago)}</select>`}</div>`; }).join('')}
+    <button class="export-btn" id="plSave" style="margin-top:12px">Guardar</button></div>`;
+}
+function ppBindLote(){
+  const btn = document.getElementById('plSave'); if(!btn) return;
+  const g = id=>document.getElementById(id);
+  const listos = ()=>[...main.querySelectorAll('[data-plm]')].map(e=>({sid:e.dataset.plm, monto:parseNum(e.value), pago:e.parentNode.querySelector('[data-plp]').value})).filter(x=>x.monto>0);
+  const upd = ()=>{ const l=listos(); btn.textContent = l.length ? 'Guardar '+l.length+(l.length===1?' aguinaldo':' aguinaldos')+' \u00b7 '+fmt(l.reduce((a,x)=>a+x.monto,0)) : 'Carg\u00e1 los montos para guardar'; btn.disabled = !l.length; btn.style.opacity = l.length?1:.5; };
+  const draft = sid=>ppDraft[sid]=ppDraft[sid]||{};
+  main.querySelectorAll('[data-plm]').forEach(e=>e.addEventListener('input',()=>{ draft(e.dataset.plm).monto=parseNum(e.value); upd(); }));
+  main.querySelectorAll('[data-plp]').forEach(e=>e.addEventListener('change',()=>{ draft(e.dataset.plp).pago=e.value; }));
+  main.querySelectorAll('[data-plref]').forEach(b=>b.addEventListener('click',()=>{ const e=b.parentNode.querySelector('[data-plm]'); e.value=Number(b.dataset.v).toLocaleString('es-AR'); draft(b.dataset.plref).monto=+b.dataset.v; upd(); }));
+  g('plPer').addEventListener('change',e=>{ ppLote.per=e.target.value; ppLote.tocado=1; renderPagos(); });
+  g('plFecha').addEventListener('change',e=>{ if(e.target.value) ppLote.fecha=e.target.value; });
+  g('plPago').addEventListener('change',e=>{ ppLote.pago=e.target.value; Object.values(ppDraft).forEach(d=>delete d.pago); renderPagos(); });
+  btn.addEventListener('click',()=>{ const l=listos(); if(!l.length) return; btn.disabled=true;
+    l.forEach(x=>ppList().push(ppNuevo({sid:x.sid, nombre:ppNombre(x.sid), fecha:ppLote.fecha, concepto:PP_SAC, periodo:ppLote.per, pago:x.pago, monto:x.monto, nota:''})));
+    ppGuardar([ppLote.fecha]); ppDraft={}; ppModo=''; ppYear=+ppLote.per.slice(0,4); showToast(l.length+(l.length===1?' aguinaldo guardado':' aguinaldos guardados')); renderPagos(); });
+  upd();
+}
+/* ---- un pago suelto (alta y edición) ---- */
+function ppFormHTML(){
+  const e = ppEdit ? ppVivos().find(p=>p.id===ppEdit) : null, v = e || {sid:ppSel||'', fecha:todayStr(), concepto:PP_SAC, periodo:ppPeriodoDe(todayStr()), pago:'Transferencia', monto:'', nota:''};
+  return `<div class="breakdown"><h3>${e?'Editar pago':'Cargar un pago'}</h3>
+    <select class="mov-in" id="puSid">${ppStaffOpts(v.sid,'Eleg\u00ed empleado\u2026')}</select>
+    <select class="mov-in" id="puConc">${PP_CONC.map(c=>`<option value="${ppEsc(c[0])}"${c[0]===v.concepto?' selected':''}>${c[1]}</option>`).join('')}</select>
+    <select class="mov-in" id="puPer" style="display:${v.concepto===PP_SAC?'':'none'}">${ppPerOpts(v.periodo||ppPeriodoDe(v.fecha))}</select>
+    <div class="pp-lh"><input class="mov-in" type="date" id="puFecha" value="${v.fecha}"><select class="mov-in" id="puPago">${ppPagoOpts(v.pago)}</select><input class="mov-in" id="puMonto" type="text" inputmode="numeric" placeholder="Monto" value="${v.monto||''}"></div>
+    <input class="mov-in" id="puNota" type="text" placeholder="Nota (opcional)" value="${ppEsc(v.nota||'')}">
+    <p class="cash-hint">El jornal ya suma solo por asistencia: no lo cargues ac\u00e1.</p>
+    <button class="export-btn" id="puSave">${e?'Guardar cambios':'Guardar pago'}</button></div>`;
+}
+function ppBindForm(){
+  const b = document.getElementById('puSave'); if(!b) return;
+  const g = id=>document.getElementById(id);
+  g('puConc').addEventListener('change',()=>{ g('puPer').style.display = g('puConc').value===PP_SAC?'':'none'; });
+  b.addEventListener('click',()=>{
+    const o = {sid:g('puSid').value, fecha:g('puFecha').value, concepto:g('puConc').value, pago:g('puPago').value, monto:parseNum(g('puMonto').value), nota:g('puNota').value.trim()};
+    if(!o.sid){ showToast('Eleg\u00ed el empleado'); return; } if(!o.fecha){ showToast('Eleg\u00ed la fecha'); return; } if(!o.monto){ showToast('Ingres\u00e1 un monto'); return; }
+    o.nombre = ppNombre(o.sid); o.periodo = o.concepto===PP_SAC ? g('puPer').value : '';
+    const e = ppEdit ? ppList().find(p=>p.id===ppEdit) : null, fs=[o.fecha];
+    if(e){ fs.push(e.fecha); Object.assign(e, o, {ts:Date.now()}); } else ppList().push(ppNuevo(o));
+    ppEdit=null; ppModo=''; ppGuardar(fs); showToast('Pago guardado'); renderPagos();
+  });
+}
+/* ---- ficha de un empleado ---- */
+function renderPagosFicha(sid){
+  const J = ppJornales(), y = ppYear, L = ppTodos().filter(x=>x.sid===sid && ppEnAnio(x,y)), jm = J.r[sid]||{};
+  const ms = Object.keys(jm).filter(k=>+k.slice(0,4)===y).sort().reverse(), sj = ms.reduce((a,k)=>a+jm[k][1],0);
+  const ade = L.filter(x=>x.concepto==='Adelanto de sueldo').reduce((a,x)=>a+x.monto,0), otros = L.filter(x=>x.concepto!=='Adelanto de sueldo').reduce((a,x)=>a+x.monto,0);
+  const s = CONFIG.staff.find(x=>x.id===sid);
+  main.innerHTML = `
+    <button class="add-btn" id="pfBack" style="margin:0 0 12px">\u2039 Volver a todos</button>
+    <h2 class="section-title">${ppEsc(ppNombre(sid))}</h2>
+    <div class="month-pill"><button id="ppPrev">\u2039</button><div class="mlabel">${y}</div><button id="ppNext">\u203a</button></div>
+    <div class="kpi-grid">${kpiCard('Total cobrado',fmt(sj+otros),s?ppEsc((s.role||'')+(s.baja?' \u00b7 baja':'')):'Ya no figura en Equipo','accent')}${kpiCard('Jornales',fmt(sj),ms.reduce((a,k)=>a+jm[k][0],0)+' d\u00edas')}${kpiCard('Aguinaldo, vacaciones y otros',fmt(otros),'')}${kpiCard('Adelantos',fmt(ade),'a cuenta del jornal')}</div>
+    <button class="add-btn" id="pfAdd" style="margin:12px 0">+ Cargar un pago</button>
+    ${ppModo==='uno'?ppFormHTML():''}
+    <div class="breakdown"><h3>Pagos</h3>${L.length?L.map(x=>`<div class="mov-item"><div class="mov-c"><div class="mov-con">${ppEsc(x.periodo?ppPerLabel(x.periodo):ppConcLabel(x.concepto))}</div><div class="mov-det">${ppFecha(x.fecha)}${x.pago?' \u00b7 '+ppEsc(x.pago):''}${x.nota?' \u00b7 '+ppEsc(x.nota):''}</div></div><div class="mov-monto mono">${fmt(x.monto)}</div>${x.src==='p'?`<button class="del" data-pfedit="${x.id}" title="Editar">\u270e</button><button class="del" data-pfdel="${x.id}" title="Borrar">\u2715</button>`:`<button class="del" data-pfdia="${x.fecha}" title="Ver el d\u00eda">\u2197</button>`}</div>`).join(''):'<div class="empty" style="padding:12px 0">Sin pagos cargados en '+y+'</div>'}</div>
+    <div class="breakdown"><h3>Jornales por mes</h3>${ms.length?ms.map(k=>`<div class="mov-item"><div class="mov-c"><div class="mov-con">${monthLabel(k)}</div><div class="mov-det">${jm[k][0]} d\u00edas</div></div><div class="mov-monto mono">${fmt(jm[k][1])}</div></div>`).join(''):'<div class="empty" style="padding:12px 0">Sin jornales en '+y+'</div>'}</div>`;
+  const on = (id,fn)=>document.getElementById(id).addEventListener('click',fn);
+  on('pfBack',()=>{ ppSel=null; ppModo=''; ppEdit=null; renderPagos(); });
+  on('ppPrev',()=>{ ppYear--; renderPagos(); }); on('ppNext',()=>{ ppYear++; renderPagos(); });
+  on('pfAdd',()=>{ ppModo = ppModo==='uno'&&!ppEdit?'':'uno'; ppEdit=null; renderPagos(); });
+  main.querySelectorAll('[data-pfedit]').forEach(b=>b.addEventListener('click',()=>{ ppEdit=b.dataset.pfedit; ppModo='uno'; renderPagos(); window.scrollTo(0,0); }));
+  main.querySelectorAll('[data-pfdel]').forEach(b=>b.addEventListener('click',()=>{ const p=ppList().find(x=>x.id===b.dataset.pfdel); if(!p || !confirm('\u00bfBorrar este pago de '+fmt(p.monto)+'?')) return; p.del=true; p.ts=Date.now(); ppEdit=null; ppModo=''; ppGuardar([p.fecha]); renderPagos(); }));
+  main.querySelectorAll('[data-pfdia]').forEach(b=>b.addEventListener('click',()=>{ currentDate=b.dataset.pfdia; dateInput.value=currentDate; switchTab('hoy'); }));
+  ppBindForm(); formatAllNumInputs(main);
+}
+function ppExcel(rows, todos, tot){
+  const wb = XLSX.utils.book_new(), y = ppYear;
+  const a = [['Empleado','Jornales','Vacaciones','1\u00b0 aguinaldo','2\u00b0 aguinaldo','Otros','Total','Adelantos (a cuenta)']].concat(rows.map(f=>[ppNombre(f.id),f.jor,f.vac,f.s1,f.s2,f.otr,tot(f),f.ade]));
+  const b = [['Fecha','Empleado','Concepto','Per\u00edodo','Forma de pago','Monto','Nota']].concat(todos.filter(x=>ppEnAnio(x,y)).map(x=>[x.fecha,x.sid?ppNombre(x.sid):'(sin asignar)',ppConcLabel(x.concepto),ppPerLabel(x.periodo),x.pago||'',x.monto,x.nota]));
+  const w1=XLSX.utils.aoa_to_sheet(a), w2=XLSX.utils.aoa_to_sheet(b); w1['!cols']=[{wch:36}].concat(Array(7).fill({wch:14})); w2['!cols']=[{wch:11},{wch:36},{wch:26},{wch:18},{wch:15},{wch:13},{wch:30}];
+  XLSX.utils.book_append_sheet(wb,w1,'Por empleado'); XLSX.utils.book_append_sheet(wb,w2,'Pagos'); XLSX.writeFile(wb,'Pagos_personal_'+y+'.xlsx');
+}
+
 /* ============================ v2: AUTENTICACION Y PERMISOS ============================ */
 const AUTH_KEY = 'zc_user';
 let currentUser = null;
@@ -2887,6 +3122,7 @@ async function iniciarSesion(){
   if(!esTotal()){ purgarLocalSiHayHistoria(); currentDate = todayStr(); dateInput.value = currentDate; }
   enterApp();
   await cloudPull();
+  if(esTotal() && ppSyncTodo()) saveDays();
   syncProveedoresCaja();
 }
 function purgarLocalSiHayHistoria(){
@@ -3047,6 +3283,7 @@ function switchTab(tab){
   if(tab==='hoy') renderHoy();
   else if(tab==='resumen') renderResumen();
   else if(tab==='estadisticas') renderEstadisticas();
+  else if(tab==='pagos') renderPagos();
   else if(tab==='equipo') renderEquipo();
   else if(tab==='historial') renderHistorial();
 }
