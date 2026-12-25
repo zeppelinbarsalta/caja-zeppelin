@@ -2946,6 +2946,8 @@ function ppReferencia(J, sid, per){
   const prop = f-ini>15 ? (fin-f+1)/(fin-ini+1) : 1;
   return {best, mes, prop, ref:Math.round(best/2*prop)};
 }
+/* último mes cerrado (AAAA-MM); si se mira un año anterior, diciembre de ese año */
+function ppUltMes(y){ const t=todayStr(), a=+t.slice(0,4), m=+t.slice(5,7), u = m===1 ? (a-1)+'-12' : a+'-'+String(m-1).padStart(2,'0'); return y<+u.slice(0,4) ? y+'-12' : u; }
 function ppPagoOpts(v){ return (CONFIG.formasPago||[]).map(p=>`<option value="${ppEsc(p)}"${p===v?' selected':''}>${ppEsc(p)}</option>`).join(''); }
 function ppStaffOpts(v, vacio){
   let h = vacio!=null ? `<option value="">${vacio}</option>` : '';
@@ -2961,9 +2963,12 @@ function ppPerOpts(v){ const y=Number(todayStr().slice(0,4)); return [y+'-2',y+'
 function renderPagos(){
   if(ppSel) return renderPagosFicha(ppSel);
   const J = ppJornales(), todos = ppTodos(), y = ppYear, F = {};
-  const fila = id => F[id] = F[id] || {id, jor:0, ade:0, vac:0, s1:0, s2:0, otr:0};
+  const um = ppUltMes(y), umL = MESES[+um.slice(5)-1].toLowerCase()+' '+um.slice(0,4);
+  const fila = id => F[id] = F[id] || {id, jor:0, ade:0, vac:0, s1:0, s2:0, otr:0, mes:0};
   CONFIG.staff.filter(s=>!s.baja).forEach(s=>fila(s.id));
-  Object.keys(J.r).forEach(id=>{ Object.keys(J.r[id]).forEach(ym=>{ if(+ym.slice(0,4)===y) fila(id).jor += J.r[id][ym][1]; }); });
+  Object.keys(J.r).forEach(id=>{ Object.keys(J.r[id]).forEach(ym=>{ if(+ym.slice(0,4)===y) fila(id).jor += J.r[id][ym][1]; if(ym===um) fila(id).mes += J.r[id][ym][1]; }); });
+  /* lo percibido en el mes: jornales + vacaciones + otros. Sin aguinaldo (inflaría la mitad) ni adelantos (son a cuenta del jornal) */
+  todos.forEach(x=>{ if(x.sid && x.fecha.slice(0,7)===um && x.concepto!==PP_SAC && x.concepto!=='Adelanto de sueldo') fila(x.sid).mes += x.monto; });
   const sueltos = [];
   todos.filter(x=>ppEnAnio(x,y)).forEach(x=>{
     if(!x.sid){ sueltos.push(x); return; }
@@ -2972,18 +2977,18 @@ function renderPagos(){
     else if(x.concepto==='Vacaciones') f.vac += x.monto; else if(x.concepto==='Adelanto de sueldo') f.ade += x.monto; else f.otr += x.monto;
   });
   const rows = Object.values(F).sort((a,b)=>ppNombre(a.id).localeCompare(ppNombre(b.id),'es',{sensitivity:'base'}));
-  const tot = f=>f.jor+f.vac+f.s1+f.s2+f.otr, T = {jor:0,ade:0,vac:0,s1:0,s2:0,otr:0};
+  const tot = f=>f.jor+f.vac+f.s1+f.s2+f.otr, T = {jor:0,ade:0,vac:0,s1:0,s2:0,otr:0,mes:0};
   rows.forEach(f=>Object.keys(T).forEach(k=>T[k]+=f[k]));
   const c = v => v ? fmt(v) : '<span class="pp-0">\u2013</span>';
-  const cols = f=>`<td class="mono">${c(f.jor)}</td><td class="mono">${c(f.vac)}</td><td class="mono">${c(f.s1)}</td><td class="mono">${c(f.s2)}</td><td class="mono">${c(f.otr)}</td><td class="mono pp-tot">${c(tot(f))}</td><td class="mono pp-ade">${c(f.ade)}</td>`;
+  const cols = f=>`<td class="mono">${c(f.jor)}</td><td class="mono">${c(f.vac)}</td><td class="mono">${c(f.s1)}</td><td class="mono">${c(f.s2)}</td><td class="mono">${c(f.otr)}</td><td class="mono pp-tot">${c(f.mes)}</td><td class="mono pp-tot">${c(Math.round(f.mes/2))}</td><td class="mono pp-ade">${c(f.ade)}</td>`;
   main.innerHTML = `
     <h2 class="section-title">Pagos al personal</h2>
     <div class="month-pill"><button id="ppPrev">\u2039</button><div class="mlabel">${y}</div><button id="ppNext">\u203a</button></div>
     <div class="pp-acc"><button class="mov-add" id="ppLoteBtn">Cargar aguinaldos</button><button class="add-btn" id="ppUnoBtn">+ Cargar otro pago</button><button class="add-btn" id="ppXls">\u2193 Excel</button></div>
     ${ppModo==='lote'?ppLoteHTML(J,todos):''}${ppModo==='uno'?ppFormHTML():''}
     <div class="breakdown"><h3>Cu\u00e1nto cobr\u00f3 cada uno \u00b7 ${y}</h3>
-      <p class="cash-hint">Toc\u00e1 un nombre para ver todos sus pagos. Los jornales salen de la asistencia. Los adelantos no se suman al total porque son a cuenta del jornal.</p>
-      <div class="asis-cal-wrap"><table class="pp-t"><thead><tr><th>Empleado</th><th>Jornales</th><th>Vacaciones</th><th>1\u00b0 aguin.</th><th>2\u00b0 aguin.</th><th>Otros</th><th>Total</th><th>Adelantos</th></tr></thead>
+      <p class="cash-hint">Toc\u00e1 un nombre para ver todos sus pagos. Los jornales salen de la asistencia. El total es lo percibido en ${umL} (jornales, vacaciones y otros; sin aguinaldo ni adelantos) y al lado va la mitad, como aproximado para aguinaldo o vacaciones. Las dem\u00e1s columnas son de todo ${y}.</p>
+      <div class="asis-cal-wrap"><table class="pp-t"><thead><tr><th>Empleado</th><th>Jornales</th><th>Vacaciones</th><th>1\u00b0 aguin.</th><th>2\u00b0 aguin.</th><th>Otros</th><th>Total ${umL}</th><th>Aprox. aguin. / vac.</th><th>Adelantos</th></tr></thead>
       <tbody>${rows.map(f=>`<tr data-ppsel="${ppEsc(f.id)}"><td>${ppEsc(ppNombre(f.id))}</td>${cols(f)}</tr>`).join('')}</tbody>
       <tfoot><tr><td>Total</td>${cols(T)}</tr></tfoot></table></div></div>
     ${sueltos.length?`<div class="breakdown"><h3>Sin empleado asignado \u00b7 ${sueltos.length}</h3>
@@ -2993,7 +2998,7 @@ function renderPagos(){
   on('ppPrev',()=>{ ppYear--; renderPagos(); }); on('ppNext',()=>{ ppYear++; renderPagos(); });
   on('ppLoteBtn',()=>{ ppModo = ppModo==='lote'?'':'lote'; ppEdit=null; renderPagos(); });
   on('ppUnoBtn',()=>{ ppModo = ppModo==='uno'?'':'uno'; ppEdit=null; renderPagos(); });
-  on('ppXls',()=>ppExcel(rows, todos, tot));
+  on('ppXls',()=>ppExcel(rows, todos, tot, umL));
   main.querySelectorAll('[data-ppsel]').forEach(r=>r.addEventListener('click',()=>{ ppSel=r.dataset.ppsel; ppModo=''; renderPagos(); window.scrollTo(0,0); }));
   main.querySelectorAll('[data-ppasig]').forEach(s=>s.addEventListener('change',()=>{ if(!s.value) return; const p=s.dataset.ppasig.split('|'); const m=DAYS[p[0]] && DAYS[p[0]].movimientos[+p[1]]; if(ppEsPersonal(m)){ m.sid=s.value; saveDays(); showToast('Asignado a '+ppNombre(s.value)); } renderPagos(); }));
   ppBindLote(); ppBindForm();
@@ -3079,11 +3084,11 @@ function renderPagosFicha(sid){
   main.querySelectorAll('[data-pfdia]').forEach(b=>b.addEventListener('click',()=>{ currentDate=b.dataset.pfdia; dateInput.value=currentDate; switchTab('hoy'); }));
   ppBindForm(); formatAllNumInputs(main);
 }
-function ppExcel(rows, todos, tot){
+function ppExcel(rows, todos, tot, umL){
   const wb = XLSX.utils.book_new(), y = ppYear;
-  const a = [['Empleado','Jornales','Vacaciones','1\u00b0 aguinaldo','2\u00b0 aguinaldo','Otros','Total','Adelantos (a cuenta)']].concat(rows.map(f=>[ppNombre(f.id),f.jor,f.vac,f.s1,f.s2,f.otr,tot(f),f.ade]));
+  const a = [['Empleado','Jornales','Vacaciones','1\u00b0 aguinaldo','2\u00b0 aguinaldo','Otros','Total '+y,'Total '+umL,'Aprox. aguinaldo / vacaciones','Adelantos (a cuenta)']].concat(rows.map(f=>[ppNombre(f.id),f.jor,f.vac,f.s1,f.s2,f.otr,tot(f),f.mes,Math.round(f.mes/2),f.ade]));
   const b = [['Fecha','Empleado','Concepto','Per\u00edodo','Forma de pago','Monto','Nota']].concat(todos.filter(x=>ppEnAnio(x,y)).map(x=>[x.fecha,x.sid?ppNombre(x.sid):'(sin asignar)',ppConcLabel(x.concepto),ppPerLabel(x.periodo),x.pago||'',x.monto,x.nota]));
-  const w1=XLSX.utils.aoa_to_sheet(a), w2=XLSX.utils.aoa_to_sheet(b); w1['!cols']=[{wch:36}].concat(Array(7).fill({wch:14})); w2['!cols']=[{wch:11},{wch:36},{wch:26},{wch:18},{wch:15},{wch:13},{wch:30}];
+  const w1=XLSX.utils.aoa_to_sheet(a), w2=XLSX.utils.aoa_to_sheet(b); w1['!cols']=[{wch:36}].concat(Array(9).fill({wch:14})); w2['!cols']=[{wch:11},{wch:36},{wch:26},{wch:18},{wch:15},{wch:13},{wch:30}];
   XLSX.utils.book_append_sheet(wb,w1,'Por empleado'); XLSX.utils.book_append_sheet(wb,w2,'Pagos'); XLSX.writeFile(wb,'Pagos_personal_'+y+'.xlsx');
 }
 
