@@ -610,6 +610,19 @@ function saveJSON(key, val){ localStorage.setItem(key, JSON.stringify(val)); }
 
 let CONFIG = loadJSON(LS_CONFIG, null);
 if(!CONFIG){ CONFIG = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); saveJSON(LS_CONFIG, CONFIG); }
+// protección (dic 2026): si a la configuración guardada le faltan listas, se completan en vez de trabar la Caja.
+// 'zc_cfg_parcial' marca que la copia de este equipo no es confiable: nunca se sube por encima de la nube.
+function cfgParcialGet(){ return !!loadJSON('zc_cfg_parcial', false); }
+function cfgParcialSet(v){ try{ if(v) saveJSON('zc_cfg_parcial', true); else localStorage.removeItem('zc_cfg_parcial'); }catch(e){} }
+function completarConfig(c){
+  let falta = false;
+  ['mercaderia','mantenimiento','impuestos','denominaciones','formasPago'].forEach(k=>{
+    if(!Array.isArray(c[k])){ c[k] = JSON.parse(JSON.stringify(DEFAULT_CONFIG[k])); falta = true; }
+  });
+  if(!Array.isArray(c.staff)){ c.staff = []; falta = true; }
+  return falta;
+}
+if(completarConfig(CONFIG)){ cfgParcialSet(true); saveJSON(LS_CONFIG, CONFIG); }
 // migración: asegurar que existan los ítems de cargas sociales aunque la config ya estuviera guardada
 (function migrarCargasSociales(){
   const requeridos = ["ART","Obra Social","Aportes / Contribuciones Patronales","SAC (aguinaldo prorrateado)","Vacaciones"];
@@ -2339,7 +2352,8 @@ function cambiosLocales(){
   const r = {days:{}, n:0};
   Object.keys(DAYS||{}).forEach(k=>{ if(s.d[k] !== hsh(JSON.stringify(DAYS[k]))){ r.days[k]=DAYS[k]; r.n++; } });
   const cur = {config:CONFIG, ctas:CTAS, users:USERS, admin:ADMIN};
-  ['config','ctas','users','admin'].forEach(k=>{ if(s[k] !== hsh(JSON.stringify(cur[k]==null?null:cur[k]))){ r[k]=cur[k]; r.n++; } });
+  const parcial = cfgParcialGet();
+  ['config','ctas','users','admin'].forEach(k=>{ if(k==='config' && parcial) return; if(s[k] !== hsh(JSON.stringify(cur[k]==null?null:cur[k]))){ r[k]=cur[k]; r.n++; } });
   return r;
 }
 function mergeRemote(remote){
@@ -2363,7 +2377,7 @@ function mergeRemote(remote){
   return n;
 }
 function adoptStore(remote){
-  if(remote.config){ CONFIG = remote.config; saveJSON(LS_CONFIG, CONFIG); aplicarProveedoresCaja(); }
+  if(remote.config){ if(remote.alcance === 'hoy') cfgParcialSet(true); else { completarConfig(remote.config); cfgParcialSet(false); } CONFIG = remote.config; saveJSON(LS_CONFIG, CONFIG); aplicarProveedoresCaja(); }
   if(remote.alcance === 'hoy'){
     DAYS = remote.days || {}; saveJSON(LS_DAYS, DAYS);
     CTAS = []; ADMIN = {};
@@ -2445,6 +2459,11 @@ function cloudPush(now){
       if(!SES) return;
       let j;
       if(esTotal()){
+        if(cfgParcialGet()){   // configuración incompleta en este equipo: primero se toma la de la nube
+          const rj = await cajaApi({action:'leer'});
+          if(!rj || !rj.ok) throw new Error('no se pudo leer la nube');
+          if(rj.data){ const rem = JSON.parse(rj.data); mergeRemote(rem); baseSet(Number(rem.updatedAt)||0); if(currentTab) switchTab(currentTab); }
+        }
         for(let intento=0; intento<3; intento++){
           const st = buildStore(); const data = JSON.stringify(st); const snap = snapOf(JSON.parse(data));
           j = await cajaApi({action:'guardar_todo', base: baseGet(), data});
