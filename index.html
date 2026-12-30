@@ -960,11 +960,11 @@ function arcaResumir(rows, ym){
   const cFecha = idx(h=>h.startsWith('fecha')), cTipo = idx(h=>h.startsWith('tipo') && !h.includes('doc') && !h.includes('cambio'));
   const cTot = idx(h=>h==='imp total'||h==='importe total'||h==='total');
   const cTc = idx(h=>h.includes('tipo cambio')||h.includes('tipo de cambio')), cMon = idx(h=>h==='moneda');
-  let cNeto = all(h=>h==='total neto gravado'); if(!cNeto.length) cNeto = all(h=>h==='imp neto gravado'||h==='neto gravado'); if(!cNeto.length) cNeto = all(h=>/neto grav/.test(h) && !/no grav/.test(h));
-  const cNoGr = all(h=>/no grav/.test(h));
+  let cNeto = all(h=>h==='total neto gravado'); if(!cNeto.length) cNeto = all(h=>h==='imp neto gravado total'||h==='neto gravado total'); if(!cNeto.length) cNeto = all(h=>h==='imp neto gravado'||h==='neto gravado'); if(!cNeto.length) cNeto = all(h=>/neto grav/.test(h) && !/no grav/.test(h));
+  const cNoGr = all(h=>/no grav/.test(h)), cPv = idx(h=>h.startsWith('punto de venta'));
   let cIva = all(h=>h==='total iva'); if(!cIva.length) cIva = all(h=>h==='iva'||h==='imp iva'); if(!cIva.length) cIva = all(h=>/^iva \d/.test(h));
   if(cFecha<0||cTot<0) throw new Error('Faltan columnas de fecha o total en el archivo.');
-  const out = {n:0,total:0,total$:0,iva:0,neto:0,hasta:''};
+  const out = {n:0,total:0,total$:0,iva:0,neto:0,hasta:'',pvs:{}};
   for(const r of rows.slice(hi+1)){
     const f = arcaFecha(r[cFecha]); if(!f) continue;
     if(f.slice(0,7)!==ym){ out.total++; continue; }
@@ -973,7 +973,10 @@ function arcaResumir(rows, ym){
     let tc = cTc>=0 ? arcaNum(r[cTc]) : 1; const mon = cMon>=0 ? String(r[cMon]||'').trim().toUpperCase() : '';
     if(!tc || mon==='PES' || mon==='$') tc = 1;
     const sg = (nc?-1:1)*tc, sum = cols=>cols.reduce((a,c)=>a+arcaNum(r[c]),0);
-    out.total$ += sg*arcaNum(r[cTot]); out.iva += sg*sum(cIva); out.neto += sg*(sum(cNeto)+sum(cNoGr));
+    const vT = sg*arcaNum(r[cTot]), vI = sg*sum(cIva), vN = sg*(sum(cNeto)+sum(cNoGr));
+    out.total$ += vT; out.iva += vI; out.neto += vN;
+    const pv = (cPv>=0 && parseInt(r[cPv],10)) || 0, p = out.pvs[pv] || (out.pvs[pv]={n:0,total:0,iva:0,neto:0});
+    p.n++; p.total += vT; p.iva += vI; p.neto += vN;
     out.n++; if(f>out.hasta) out.hasta=f;
   }
   return out;
@@ -1009,7 +1012,7 @@ function fiscalHTML(ym){
       </ol>
       <label style="display:block;margin:4px 0">Emitidos: <input type="file" id="fisArcaEmit" accept=".csv,.xlsx,.xls,.zip,.txt"></label>
       <label style="display:block;margin:4px 0">Recibidos: <input type="file" id="fisArcaRec" accept=".csv,.xlsx,.xls,.zip,.txt"></label>
-      <div id="fisArcaMsg" class="admin-hint" style="margin-top:6px">Podés subir uno solo; el otro queda como estaba. Sólo se toman los comprobantes de ${monthLabel(ym)}.</div>
+      <div id="fisArcaMsg" class="admin-hint" style="margin-top:6px">Podés subir uno solo; el otro queda como estaba. Si los emitidos vienen en un archivo por punto de venta, subilos de a uno: se suman. Sólo se toman los comprobantes de ${monthLabel(ym)}.</div>
       ${r.arca ? '<button class="mov-add" id="fisArcaClear" style="margin-top:6px;padding:6px 10px">Borrar datos de ARCA del mes</button>' : ''}
     </div>
 
@@ -1054,14 +1057,19 @@ function wireFiscal(ym){
         if(!res.n) throw new Error('No hay comprobantes de '+monthLabel(ym)+' en ese archivo'+(res.total?' ('+res.total+' filas de otros meses)':'')+'.');
         const f = fiscalCfg(); if(!f.meses[ym]) f.meses[ym] = {};
         const a = Object.assign({}, f.meses[ym].arca||{});
-        if(kind==='emit'){ a.facturado=res.total$; a.ivaDebito=res.iva; a.netoVentas=res.neto; a.nEmit=res.n; }
+        if(kind==='emit'){
+          // Se guarda por punto de venta: subir otro archivo suma los PV nuevos y reemplaza solo los que trae.
+          const pvs = (res.pvs[0] || (a.pvs && a.pvs[0])) ? res.pvs : Object.assign({}, a.pvs||{}, res.pvs);
+          const tot = k=>Math.round(Object.values(pvs).reduce((s,p)=>s+(p[k]||0),0)*100)/100;
+          a.pvs=pvs; a.facturado=tot('total'); a.ivaDebito=tot('iva'); a.netoVentas=tot('neto'); a.nEmit=tot('n');
+        }
         else { a.ivaCredito=res.iva; a.nRec=res.n; }
         if(!a.hasta || res.hasta>a.hasta) a.hasta=res.hasta;
         a.at = new Date().toISOString();
         f.meses[ym].arca = a; saveConfig();
         showToast((kind==='emit'?'Emitidos':'Recibidos')+': '+res.n+' comprobantes cargados');
         rerender(); const p2=document.getElementById('fisArcaPanel'); if(p2) p2.style.display='block';
-        msg('\u2714 '+(kind==='emit'?'Emitidos':'Recibidos')+': '+res.n+' comprobantes, total '+fmt(res.total$)+', IVA '+fmt(res.iva)+'.');
+        msg('\u2714 '+(kind==='emit'?'Emitidos':'Recibidos')+': '+res.n+' comprobantes, total '+fmt(res.total$)+', IVA '+fmt(res.iva)+'.'+(kind==='emit' && Object.keys(a.pvs).length>1 ? ' Total del mes con los puntos de venta '+Object.keys(a.pvs).join(', ')+': '+fmt(a.facturado)+'.' : ''));
       }catch(e){ msg('<span style="color:#e74c3c">\u2716 '+String(e.message||e)+'</span>'); }
       el.value='';
     });
